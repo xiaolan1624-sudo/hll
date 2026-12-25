@@ -1,4 +1,5 @@
 #import "DAIFloatingButton.h"
+#import "DAIAuthorGate.h"
 #import "DAIFloatingButtonIcon.h"
 #import "DAIConfig.h"
 #import "DAITheme.h"
@@ -368,6 +369,7 @@ static __weak DAISpeedPickerOverlayView *gActiveSpeedPicker = nil;
         @{@"rate": @(1.2),  @"title": @"1.2x 倍速"},
         @{@"rate": @(1.5),  @"title": @"1.5x 倍速"},
         @{@"rate": @(2.0),  @"title": @"2x 倍速"},
+        @{@"rate": @(2.5),  @"title": @"2.5x 倍速"},
         @{@"rate": @(3.0),  @"title": @"3x 倍速"}
     ];
 
@@ -746,6 +748,10 @@ static DAIFloatingButton *gFloatingButton = nil;
     if (lp.state == UIGestureRecognizerStateBegan) {
         [self wakeUpAnimated:YES];
         self.transform = CGAffineTransformIdentity;
+        if (![DAIAuthorGate isUnlocked]) {
+            [DAIAuthorGate presentLockAlertFromViewController:nil];
+            return;
+        }
         [DAIQuickHubOverlayView dismissIfVisible];
         UIWindow *window = self.window ?: [DAIVideoExtractor activeKeyWindow];
         if (window) {
@@ -758,6 +764,10 @@ static DAIFloatingButton *gFloatingButton = nil;
     BOOL wasDocked = self.isDockedIdle;
     [self touchUpAnim];
     if (wasDocked) {
+        return;
+    }
+    if (![DAIAuthorGate isUnlocked]) {
+        [DAIAuthorGate presentLockAlertFromViewController:nil];
         return;
     }
     UIWindow *window = self.window ?: [DAIVideoExtractor activeKeyWindow];

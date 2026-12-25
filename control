@@ -1,9 +1,9 @@
-Package: com.hujianjian.douyinhelper
-Name: 虎渐渐抖音助手
-Version: 1.0.3
+Package: com.quandouneng.douyinhelper
+Name: 全都能抖音助手
+Version: 1.0.1
 Architecture: iphoneos-arm64
-Description: 虎渐渐抖音助手 v1.0.2（基于 DYYY 开源拓展 · 兼容 iOS 14.0+ 与抖音 40.6.0）：重磅优化冷启动速度（消除隐根/无根/巨魔开屏卡顿与首刷无响应）、优化启动清缓存 I/O 调度并保护活跃视频与着色器缓存、更新官方 TG 频道 https://t.me/HJJHleper；集齐顶栏移除、自动清缓存、秒过小程序广告、自动更新弹窗、发布时间与属地、自动续火花、防误触、直播人数、本地刷礼、伪装主页、作品数据、无水印保存、消息防撤回、播放增强、AI 助手、关注清理、一键识曲全套功能。零 CydiaSubstrate 依赖。
-Maintainer: 虎渐渐
-Author: 虎渐渐
+Description: 全都能抖音助手 v1.0.1（适配抖音 41.6.0 与 iOS 14.0+ / iOS 27）：全域液态玻璃半透明主题、4 底栏设置与全局搜索、关注作者解锁门禁、伪装主页与右上角一键克隆、原生保存无水印拦截/多画质/图集多选/LivePhoto、评论区图片表情包无水印保存、底栏指定按钮隐藏、直播间清屏/去挂件/最高画质、长按自定义倍速、防撤回 SQLite 归档检索、配置 JSON 备份。零越狱依赖。
+Maintainer: 1.0.1
+Author: 1.0.1
 Section: Tweaks
 Depends: firmware (>= 14.0)

@@ -25,6 +25,9 @@ static BOOL DAICacheIsProtectedName(NSString *name) {
     dispatch_once(&onceToken, ^{
         protectedKeywords = @[
             @"dai_im_msg_vault",
+            @"hjjhelper",
+            @"recall_archive",
+            @"joker_avatar",
             @"timx",
             @"aweim",
             @"iesim",

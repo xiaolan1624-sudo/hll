@@ -25,6 +25,13 @@ FOUNDATION_EXPORT IMP _Nullable DAISafeSwizzle(Class _Nullable cls,
                                                const char *expectedArgs,
                                                IMP replacement);
 
+FOUNDATION_EXPORT IMP _Nullable DAISafeSwizzleAllowInherited(Class _Nullable cls,
+                                                             SEL _Nullable sel,
+                                                             BOOL isClassMethod,
+                                                             char expectedRet,
+                                                             const char *expectedArgs,
+                                                             IMP replacement);
+
 /// Look up original IMP previously saved by DAISafeSwizzle (walks superclasses cleanly).
 FOUNDATION_EXPORT IMP _Nullable DAISafeOrigIMP(Class _Nullable cls, SEL _Nullable sel, BOOL isClassMethod);
 

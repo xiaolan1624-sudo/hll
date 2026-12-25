@@ -2,10 +2,12 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// 虎渐渐抖音助手 v4.1 · 琥珀风无水印解析保存模块（视频 / 图集 / 原声音乐 / 高清头像）
+/// 全都能抖音助手 · 无水印解析保存模块（视频多画质 / 图集多选 / LivePhoto / 原生保存拦截 / 原声 / 头像）
 @interface DAIMediaSaver : NSObject
 
++ (void)installNativeSaveHooks;
 + (void)presentForCurrentVideo;
++ (NSString *)nativeSaveDiagnosticReport;
 
 @end
 

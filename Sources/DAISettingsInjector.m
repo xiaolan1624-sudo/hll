@@ -95,7 +95,7 @@ static BOOL DAISectionsAlreadyHaveEntry(NSArray *sections) {
             if ([ident isKindOfClass:[NSString class]] && [(NSString *)ident isEqualToString:kDAISettingItemID]) {
                 return YES;
             }
-            if ([title isKindOfClass:[NSString class]] && ([(NSString *)title isEqualToString:@"虎渐渐抖音助手"] || [(NSString *)title isEqualToString:@"AI 学习助手"])) {
+            if ([title isKindOfClass:[NSString class]] && ([(NSString *)title isEqualToString:[DAIConfig pluginDisplayName]] || [(NSString *)title isEqualToString:@"虎渐渐抖音助手"] || [(NSString *)title isEqualToString:@"AI 学习助手"])) {
                 return YES;
             }
         }
@@ -137,8 +137,8 @@ static NSArray *DAIInjectEntryIntoSections(NSArray *origSections) {
     if (!item) return origSections;
 
     DAISetProp(item, @"setIdentifier:", kDAISettingItemID);
-    DAISetProp(item, @"setTitle:", @"虎渐渐抖音助手");
-    NSString *statusStr = [DAIConfig shared].pluginEnabled ? @"AI已开" : @"点此配置";
+    DAISetProp(item, @"setTitle:", [DAIConfig pluginDisplayName]);
+    NSString *statusStr = [DAIConfig shared].authorFollowConfirmed ? ([DAIConfig shared].pluginEnabled ? @"已解锁" : @"点此配置") : @"关注解锁";
     DAISetProp(item, @"setDetail:", [NSString stringWithFormat:@"v%@ · %@", [DAIConfig pluginVersion], statusStr]);
     DAISetIntProp(item, @"setType:", 0);
     DAISetBoolProp(item, @"setIsEnable:", YES);
@@ -259,7 +259,7 @@ static void DAISwizzledVCViewDidAppear(UIViewController *self, SEL _cmd, BOOL an
         // Verify this is Douyin's main Settings page
         if (!DAIViewContainsText(tv, @"账号与安全") && !DAIViewContainsText(tv, @"隐私设置")) return;
         // If Strategy A already injected the native row, do nothing!
-        if (DAIViewContainsText(tv, @"虎渐渐抖音助手")) return;
+        if (DAIViewContainsText(tv, [DAIConfig pluginDisplayName])) return;
         if ([tv.tableHeaderView viewWithTag:kDAIFallbackCardTag]) return;
 
         CGFloat width = tv.bounds.size.width > 0 ? tv.bounds.size.width : [UIScreen mainScreen].bounds.size.width;
@@ -280,7 +280,7 @@ static void DAISwizzledVCViewDidAppear(UIViewController *self, SEL _cmd, BOOL an
         [card addSubview:iv];
 
         UILabel *titleL = [[UILabel alloc] initWithFrame:CGRectMake(48, 0, 160, 52)];
-        titleL.text = @"虎渐渐抖音助手";
+        titleL.text = [DAIConfig pluginDisplayName];
         titleL.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightMedium];
         titleL.textColor = [UIColor labelColor];
         [card addSubview:titleL];

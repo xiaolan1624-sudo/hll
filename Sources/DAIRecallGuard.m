@@ -1,4 +1,5 @@
 #import "DAIRecallGuard.h"
+#import "DAIRecallStore.h"
 #import "DAIConfig.h"
 #import "DAITheme.h"
 #import "DAISafeHook.h"
@@ -100,7 +101,7 @@ static void DAIRInitStateOnce(void) {
         gDAIRecalledSummaryTexts = [NSMutableSet set];
         gDAIToastedKeySet = [NSMutableSet set];
 
-        // Reload persisted recent IM message vault asynchronously so cold launch has 0ms disk I/O wait!
+        // Reload persisted recent IM message vault + SQLite recall records asynchronously (0ms main-thread disk I/O!)
         dispatch_async(gDAIRecallStateQueue, ^{
             NSDictionary *vaultMap = [NSDictionary dictionaryWithContentsOfFile:DAIRMessageVaultFilePath()];
             if ([vaultMap isKindOfClass:[NSDictionary class]]) {
@@ -109,6 +110,28 @@ static void DAIRInitStateOnce(void) {
                     if ([v isKindOfClass:[NSDictionary class]]) {
                         gDAIMemoryContentMap[k] = v;
                     }
+                }
+            }
+            [[DAIRecallStore shared] migrateFromLegacyDefaultsIfNeeded];
+            NSArray<NSDictionary *> *sqlItems = [[DAIRecallStore shared] recentKnownRecordsForWarmup:400];
+            for (NSDictionary *item in sqlItems) {
+                NSString *mk = item[@"msgKey"];
+                if ([mk isKindOfClass:[NSString class]] && mk.length > 0) {
+                    DAIRAddNormalizedIDString(mk, gDAIRecalledKeySet);
+                    DAIRAddNormalizedIDString(mk, gDAIToastedKeySet);
+                }
+                NSArray *allIds = item[@"allIds"];
+                if ([allIds isKindOfClass:[NSArray class]]) {
+                    for (id aid in allIds) {
+                        if ([aid isKindOfClass:[NSString class]]) {
+                            DAIRAddNormalizedIDString((NSString *)aid, gDAIRecalledKeySet);
+                            DAIRAddNormalizedIDString((NSString *)aid, gDAIToastedKeySet);
+                        }
+                    }
+                }
+                NSString *sum = item[@"summary"];
+                if ([sum isKindOfClass:[NSString class]] && sum.length > 0 && ![sum hasPrefix:@"["]) {
+                    [gDAIRecalledSummaryTexts addObject:sum];
                 }
             }
         });
@@ -619,6 +642,15 @@ static void DAIRArchiveRecalledMessage(id msg, NSDictionary * _Nullable original
             [ud setObject:persisted forKey:kDAIRecallContentCacheKey];
         }
     });
+
+    if (hasValidSnapshot) {
+        [[DAIRecallStore shared] upsertMessageKey:msgKey
+                                           sender:(sender.length > 0 ? sender : @"对方")
+                                     conversation:convId
+                                          summary:(summary ?: @"[已撤回消息]")
+                                           allIds:allIdList
+                                       timeString:(timeStr ?: @"")];
+    }
 
     if (shouldToast) {
         DAIRShowRecallAmberToast(summary);
@@ -1155,10 +1187,14 @@ static void DAIRScheduleVisibleChatBadgeRefresh(void) {
     });
 }
 
-#pragma mark - Amber Recall Archive ViewController
+#pragma mark - Amber Recall Archive ViewController (SQLite + Local Search)
 
-@interface DAIRecallArchiveViewController : UITableViewController
+@interface DAIRecallArchiveViewController : UITableViewController <UISearchBarDelegate>
 @property (nonatomic, strong) NSMutableArray<NSDictionary *> *items;
+@property (nonatomic, strong) UISearchBar *searchBar;
+@property (nonatomic, copy) NSString *searchKeyword;
+@property (nonatomic, assign) NSUInteger totalStoredCount;
+@property (nonatomic, assign) NSUInteger searchGeneration;
 @end
 
 @implementation DAIRecallArchiveViewController
@@ -1170,23 +1206,62 @@ static void DAIRScheduleVisibleChatBadgeRefresh(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"私信撤回档案馆";
+    self.items = [NSMutableArray array];
+    self.searchKeyword = @"";
     [DAITheme applyAmberStyleToViewController:self];
     [DAITheme applyAmberStyleToTableView:self.tableView];
+    self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"清空" style:UIBarButtonItemStylePlain target:self action:@selector(clearAll)];
+
+    UISearchBar *sb = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 52.0)];
+    sb.delegate = self;
+    sb.placeholder = @"搜索撤回内容、发送者或时间…";
+    sb.searchBarStyle = UISearchBarStyleMinimal;
+    sb.tintColor = [DAITheme amberAccent];
+    if (@available(iOS 13.0, *)) {
+        sb.searchTextField.textColor = [DAITheme primaryText];
+        sb.searchTextField.backgroundColor = [DAITheme cardBg];
+        sb.searchTextField.attributedPlaceholder = [[NSAttributedString alloc] initWithString:@"搜索撤回内容、发送者或时间…"
+                                                                                   attributes:@{NSForegroundColorAttributeName: [DAITheme secondaryText]}];
+    }
+    self.searchBar = sb;
+    self.tableView.tableHeaderView = sb;
+
+    [[DAIRecallStore shared] migrateFromLegacyDefaultsIfNeeded];
     [self reloadRecords];
 }
 
 - (void)reloadRecords {
-    NSArray *arr = [[NSUserDefaults standardUserDefaults] arrayForKey:kDAIRecallArchiveKey];
-    self.items = [arr isKindOfClass:[NSArray class]] ? [arr mutableCopy] : [NSMutableArray array];
-    [self.tableView reloadData];
+    NSUInteger gen = ++self.searchGeneration;
+    NSString *kw = [self.searchKeyword copy] ?: @"";
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSArray<NSDictionary *> *rows = [[DAIRecallStore shared] searchRecordsWithKeyword:kw limit:300];
+        NSUInteger total = [[DAIRecallStore shared] totalCount];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!weakSelf || weakSelf.searchGeneration != gen) return;
+            weakSelf.items = [rows mutableCopy];
+            weakSelf.totalStoredCount = total;
+            [weakSelf.tableView reloadData];
+        });
+    });
+}
+
+- (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText {
+    self.searchKeyword = searchText ?: @"";
+    [self reloadRecords];
+}
+
+- (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar {
+    [searchBar resignFirstResponder];
 }
 
 - (void)clearAll {
-    if (self.items.count == 0) return;
-    UIAlertController *al = [UIAlertController alertControllerWithTitle:@"清空撤回记录" message:@"确定清空所有已归档的被撤回私信记录？" preferredStyle:UIAlertControllerStyleAlert];
+    if (self.totalStoredCount == 0 && self.items.count == 0) return;
+    UIAlertController *al = [UIAlertController alertControllerWithTitle:@"清空撤回记录" message:@"确定清空所有已归档的被撤回私信记录（含本地 SQLite 归档）？" preferredStyle:UIAlertControllerStyleAlert];
     [al addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [al addAction:[UIAlertAction actionWithTitle:@"确认清空" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+        [[DAIRecallStore shared] clearAll];
         DAIRInitStateOnce();
         dispatch_sync(gDAIRecallStateQueue, ^{
             [[NSUserDefaults standardUserDefaults] removeObjectForKey:kDAIRecallArchiveKey];
@@ -1203,13 +1278,17 @@ static void DAIRScheduleVisibleChatBadgeRefresh(void) {
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 1; }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    if (self.searchKeyword.length > 0) {
+        return [NSString stringWithFormat:@"搜索命中 %lu / 共 %lu 条（点按复制原文，左滑可删除）",
+                (unsigned long)self.items.count, (unsigned long)self.totalStoredCount];
+    }
     return self.items.count > 0
-        ? [NSString stringWithFormat:@"已拦截留存 %lu 条（点按复制原文，左滑可删除）", (unsigned long)self.items.count]
+        ? [NSString stringWithFormat:@"本地 SQLite 已归档 %lu 条（点按复制原文，左滑可删除）", (unsigned long)self.totalStoredCount]
         : @"暂无拦截记录";
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    return @"仅记录开启防撤回后对方新撤回的私信（最多保留最近 100 条），纯本地存储，不上传任何数据。";
+    return @"使用本地 SQLite WAL 数据库持久化归档（最多保留 2000 条，受缓存清理白名单保护），纯本地存储，绝不上传任何数据。";
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -1221,9 +1300,11 @@ static void DAIRScheduleVisibleChatBadgeRefresh(void) {
     cell.backgroundColor = [DAITheme cardBg];
     if (self.items.count == 0) {
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        cell.textLabel.text = @"还没有拦截到对方撤回的私信";
+        cell.textLabel.text = self.searchKeyword.length > 0 ? @"没有匹配的撤回记录" : @"还没有拦截到对方撤回的私信";
         cell.textLabel.textColor = [DAITheme secondaryText];
-        cell.detailTextLabel.text = @"开启私信防撤回后，对方撤回的新消息会自动保留在聊天框并同步归档到此";
+        cell.detailTextLabel.text = self.searchKeyword.length > 0
+            ? @"可尝试缩短关键词，或清空搜索框查看全部本地归档"
+            : @"开启私信防撤回后，对方撤回的新消息会自动保留在聊天框并同步归档到本地 SQLite";
         cell.detailTextLabel.textColor = [DAITheme secondaryText];
         cell.detailTextLabel.numberOfLines = 0;
         return cell;
@@ -1255,8 +1336,13 @@ static void DAIRScheduleVisibleChatBadgeRefresh(void) {
 
 - (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)editingStyle forRowAtIndexPath:(NSIndexPath *)indexPath {
     if (editingStyle == UITableViewCellEditingStyleDelete && indexPath.row < self.items.count) {
+        NSDictionary *rec = self.items[indexPath.row];
+        int64_t rowId = [rec[@"rowId"] longLongValue];
+        if (rowId > 0) {
+            [[DAIRecallStore shared] deleteRecordWithRowId:rowId];
+        }
         [self.items removeObjectAtIndex:indexPath.row];
-        [[NSUserDefaults standardUserDefaults] setObject:self.items forKey:kDAIRecallArchiveKey];
+        if (self.totalStoredCount > 0) self.totalStoredCount--;
         [self.tableView reloadData];
     }
 }
@@ -1514,8 +1600,8 @@ static BOOL DAIRSwizzleDirect(Class startCls, SEL sel, char retCode, const char 
 }
 
 + (NSUInteger)archivedRecallCount {
-    NSArray *arr = [[NSUserDefaults standardUserDefaults] arrayForKey:kDAIRecallArchiveKey];
-    return [arr isKindOfClass:[NSArray class]] ? arr.count : 0;
+    [[DAIRecallStore shared] migrateFromLegacyDefaultsIfNeeded];
+    return [[DAIRecallStore shared] totalCount];
 }
 
 + (void)presentRecallArchiveFromViewController:(UIViewController *)vc {
@@ -1551,7 +1637,7 @@ static BOOL DAIRSwizzleDirect(Class startCls, SEL sel, char retCode, const char 
     for (NSString *line in gDAIRecallHookLogs) {
         [out appendFormat:@"%@\n", line];
     }
-    [out appendString:@"\n说明：✅ 表示 40.6.0 运行时签名完全匹配；本模块严格原样透传所有正常消息，绝不干扰私信收发。"];
+    [out appendString:@"\n说明：✅ 表示当前抖音运行时签名完全匹配；本模块严格原样透传所有正常消息，绝不干扰私信收发。"];
     return out;
 }
 

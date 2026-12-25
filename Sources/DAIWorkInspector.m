@@ -1284,11 +1284,6 @@ static void DAIWEnrichSnapshotViaNativeDetailAPI(DAIWorkDetailSnapshot *snap, vo
                     });
                 }];
             }
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                if (weakSelf && weakSelf.isDownloading) {
-                    [weakSelf dai_origVideo:tmpPath didFinishSavingWithError:nil contextInfo:NULL];
-                }
-            });
         });
     }] resume];
 }
@@ -1317,36 +1312,50 @@ static void DAIWEnrichSnapshotViaNativeDetailAPI(DAIWorkDetailSnapshot *snap, vo
         cfg.protocolClasses = @[];
         NSURLSession *sess = [NSURLSession sessionWithConfiguration:cfg];
         __block NSInteger savedCount = 0;
+        __block NSInteger timeoutCount = 0;
 
         for (NSUInteger i = 0; i < urls.count; i++) {
             dispatch_semaphore_t sem = dispatch_semaphore_create(0);
             NSURL *u = [NSURL URLWithString:urls[i]];
             if (u) {
-                [[sess dataTaskWithURL:u completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
+                __block BOOL timedOut = NO;
+                NSURLSessionDataTask *task = [sess dataTaskWithURL:u completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
+                    if (timedOut) {
+                        dispatch_semaphore_signal(sem);
+                        return;
+                    }
                     UIImage *img = data.length > 0 ? [UIImage imageWithData:data] : nil;
                     if (img) {
                         [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
                             [PHAssetChangeRequest creationRequestForAssetFromImage:img];
                         } completionHandler:^(BOOL ok, NSError *se) {
-                            if (ok) savedCount++;
+                            if (ok && !timedOut) savedCount++;
                             dispatch_semaphore_signal(sem);
                         }];
                     } else {
                         dispatch_semaphore_signal(sem);
                     }
-                }] resume];
-                dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12 * NSEC_PER_SEC)));
+                }];
+                [task resume];
+                long waitRes = dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15 * NSEC_PER_SEC)));
+                if (waitRes != 0) {
+                    timedOut = YES;
+                    timeoutCount++;
+                    [task cancel];
+                }
             }
             NSUInteger done = i + 1;
             dispatch_async(dispatch_get_main_queue(), ^{
                 [weakSelf.downloadBtn setTitle:[NSString stringWithFormat:@"保存 %lu/%lu", (unsigned long)done, (unsigned long)urls.count] forState:UIControlStateNormal];
             });
         }
+        [sess finishTasksAndInvalidate];
 
         dispatch_async(dispatch_get_main_queue(), ^{
             weakSelf.isDownloading = NO;
-            [weakSelf.downloadBtn setTitle:@"✅ 图集已存" forState:UIControlStateNormal];
-            [weakSelf showInlineToast:[NSString stringWithFormat:@"✅ 已保存 %ld/%lu 张无水印原图到相册", (long)savedCount, (unsigned long)urls.count]];
+            [weakSelf.downloadBtn setTitle:(savedCount > 0 ? @"✅ 图集已存" : @"⬇ 下载原画") forState:UIControlStateNormal];
+            NSString *extra = timeoutCount > 0 ? [NSString stringWithFormat:@"（%ld 张超时跳过）", (long)timeoutCount] : @"";
+            [weakSelf showInlineToast:[NSString stringWithFormat:@"✅ 已保存 %ld/%lu 张无水印原图到相册%@", (long)savedCount, (unsigned long)urls.count, extra]];
         });
     });
 }

@@ -2,21 +2,22 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// 虎渐渐抖音助手 · 温暖活力琥珀风视觉系统 (v4.0)
+/// 全都能抖音助手 · 液态玻璃半透明统一视觉系统
 @interface DAITheme : NSObject
 
-+ (UIColor *)canvasBg;          // 深炭底 #111217
-+ (UIColor *)cardBg;            // 暖炭卡片 #1C1E26
-+ (UIColor *)cardHighlightBg;   // 卡片按下态 #262936
-+ (UIColor *)cardBorder;        // 细微亮边
-+ (UIColor *)amberAccent;       // 虎渐渐专属琥珀橙 #F59E0B
++ (UIColor *)canvasBg;          // 通透深色玻璃遮罩
++ (UIColor *)cardBg;            // 半透明玻璃卡片
++ (UIColor *)cardHighlightBg;   // 卡片按下高光
++ (UIColor *)cardBorder;        // 细微玻璃亮边
++ (UIColor *)amberAccent;       // 主题琥珀橙 #F59E0B
 + (UIColor *)amberSoftBg;       // 琥珀微光底色
 + (UIColor *)amberLightText;    // 琥珀浅金文字 #FCD34D
 + (UIColor *)primaryText;       // 主文字 #F8FAFC
-+ (UIColor *)secondaryText;     // 次文字 #94A3B8
++ (UIColor *)secondaryText;     // 次文字 #CBD5E1
 + (UIColor *)emeraldAccent;     // 状态绿 #10B981
 + (UIColor *)coralDanger;       // 警示红 #F43F5E
 
++ (void)applyLiquidGlassBackdropToNavigationController:(nullable UINavigationController *)nav;
 + (void)applyAmberStyleToViewController:(UIViewController *)vc;
 + (void)applyAmberStyleToTableView:(UITableView *)tableView;
 + (void)styleCell:(UITableViewCell *)cell;

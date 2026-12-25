@@ -2,6 +2,7 @@
 #import "DAIConfig.h"
 #import "DAISafeHook.h"
 #import "DAIVideoExtractor.h"
+#import <MediaPlayer/MediaPlayer.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <math.h>
@@ -390,6 +391,48 @@ static void DAI_Hook_Speed_ViewWillAppear(id self, SEL _cmd) {
     if (fabs([DAIConfig shared].playbackDefaultRate - 1.0) > 0.05) {
         DAIPApplyDefaultSpeedToSpeedController(self);
     }
+}
+
+static BOOL DAIPTargetInLongPressSpeed(id target) {
+    if (!target) return NO;
+    if (DAIPBoolProp(target, @"isInLongPressSpeed") || DAIPBoolProp(target, @"isInLongPressFastSpeed")) return YES;
+    id sc = DAIPKVC(target, @"speedContainer");
+    if (sc && (DAIPBoolProp(sc, @"isInLongPressFastSpeed") || DAIPBoolProp(sc, @"isInLongPressSpeed"))) return YES;
+    return NO;
+}
+
+static void DAI_Hook_LongPress_SetRateDouble(id self, SEL _cmd, double rate) {
+    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
+    if (!orig) return;
+    double customLP = [DAIConfig shared].playbackLongPressRate;
+    if (customLP >= 1.25 && fabs(rate - 2.0) < 0.06 && DAIPTargetInLongPressSpeed(self)) {
+        rate = customLP;
+    }
+    ((void (*)(id, SEL, double))orig)(self, _cmd, rate);
+}
+
+static void DAI_Hook_LongPress_SetRateFloat(id self, SEL _cmd, float rate) {
+    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
+    if (!orig) return;
+    double customLP = [DAIConfig shared].playbackLongPressRate;
+    if (customLP >= 1.25 && fabs((double)rate - 2.0) < 0.06 && DAIPTargetInLongPressSpeed(self)) {
+        rate = (float)customLP;
+    }
+    ((void (*)(id, SEL, float))orig)(self, _cmd, rate);
+}
+
+static double DAI_Hook_LongPress_GetRateDouble(id self, SEL _cmd) {
+    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
+    double raw = orig ? ((double (*)(id, SEL))orig)(self, _cmd) : 2.0;
+    double customLP = [DAIConfig shared].playbackLongPressRate;
+    return (customLP >= 1.25) ? customLP : raw;
+}
+
+static float DAI_Hook_LongPress_GetRateFloat(id self, SEL _cmd) {
+    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
+    float raw = orig ? ((float (*)(id, SEL))orig)(self, _cmd) : 2.0f;
+    double customLP = [DAIConfig shared].playbackLongPressRate;
+    return (customLP >= 1.25) ? (float)customLP : raw;
 }
 
 #pragma mark - 3. Smart Recommend Feed Filters (AWEHotListDataController 精准过滤)
@@ -806,16 +849,80 @@ static void DAIPPinInteractionViewAboveTabBar(UIViewController *vc) {
     gDAIFeedLayoutGuard = NO;
 }
 
+static NSHashTable<UIViewController *> *gDAIInteractionVCs = nil;
+
+static void DAIPApplyCleanScreenToInteractionVC(UIViewController *vc) {
+    if (![vc isKindOfClass:[UIViewController class]] || !vc.isViewLoaded) return;
+    if (!DAIPControllerIsInHomeFeed(vc)) return;
+    DAIConfig *cfg = [DAIConfig shared];
+    BOOL clean = cfg.playbackCleanScreenEnabled;
+    BOOL keepProgress = cfg.playbackCleanKeepProgress;
+
+    UIView *root = vc.view;
+    if (!root) return;
+    for (UIView *sub in root.subviews) {
+        NSString *cn = NSStringFromClass([sub class]) ?: @"";
+        if ([cn containsString:@"Player"] || [cn containsString:@"Video"]) continue;
+        if (keepProgress && ([cn containsString:@"Progress"] || [cn containsString:@"Slider"] || [cn containsString:@"Time"])) {
+            sub.alpha = 1.0;
+            continue;
+        }
+        sub.alpha = clean ? 0.0 : 1.0;
+    }
+}
+
 static void DAI_Hook_PlayInteractionVC_ViewDidLayout(id self, SEL _cmd) {
     IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
     if (orig) ((void (*)(id, SEL))orig)(self, _cmd);
-    DAIPPinInteractionViewAboveTabBar((UIViewController *)self);
+    if (!gDAIInteractionVCs) gDAIInteractionVCs = [NSHashTable weakObjectsHashTable];
+    if ([self isKindOfClass:[UIViewController class]]) {
+        [gDAIInteractionVCs addObject:(UIViewController *)self];
+        DAIPPinInteractionViewAboveTabBar((UIViewController *)self);
+        DAIPApplyCleanScreenToInteractionVC((UIViewController *)self);
+    }
 }
 
 static void DAI_Hook_PlayInteractionVC_ViewWillAppear(id self, SEL _cmd, BOOL animated) {
     IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
     if (orig) ((void (*)(id, SEL, BOOL))orig)(self, _cmd, animated);
-    DAIPPinInteractionViewAboveTabBar((UIViewController *)self);
+    if (!gDAIInteractionVCs) gDAIInteractionVCs = [NSHashTable weakObjectsHashTable];
+    if ([self isKindOfClass:[UIViewController class]]) {
+        [gDAIInteractionVCs addObject:(UIViewController *)self];
+        DAIPPinInteractionViewAboveTabBar((UIViewController *)self);
+        DAIPApplyCleanScreenToInteractionVC((UIViewController *)self);
+    }
+}
+
+static void DAI_Hook_NowPlaying_SetInfo(id self, SEL _cmd, id info) {
+    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
+    if (!orig) return;
+    if ([DAIConfig shared].playbackBlockNowPlaying) {
+        ((void (*)(id, SEL, id))orig)(self, _cmd, nil);
+        return;
+    }
+    ((void (*)(id, SEL, id))orig)(self, _cmd, info);
+}
+
+static id DAI_Hook_VideoModel_BitRateModels(id self, SEL _cmd) {
+    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
+    id list = orig ? ((id (*)(id, SEL))orig)(self, _cmd) : nil;
+    if (![DAIConfig shared].playbackHighestQuality || ![list isKindOfClass:[NSArray class]] || ((NSArray *)list).count <= 1) {
+        return list;
+    }
+    @try {
+        return [(NSArray *)list sortedArrayUsingComparator:^NSComparisonResult(id a, id b) {
+            long long ba = 0, bb = 0;
+            id va = DAIPKVC(a, @"bitRate") ?: DAIPKVC(a, @"bitrate");
+            id vb = DAIPKVC(b, @"bitRate") ?: DAIPKVC(b, @"bitrate");
+            if ([va respondsToSelector:@selector(longLongValue)]) ba = [va longLongValue];
+            if ([vb respondsToSelector:@selector(longLongValue)]) bb = [vb longLongValue];
+            if (ba > bb) return NSOrderedAscending;
+            if (ba < bb) return NSOrderedDescending;
+            return NSOrderedSame;
+        }];
+    } @catch (__unused NSException *e) {
+        return list;
+    }
 }
 
 static void DAIPClearProgressBackingInView(UIView *root) {
@@ -1191,8 +1298,40 @@ static void DAI_Hook_SetIsCommentPanelShowing(id self, SEL _cmd, BOOL showing) {
         SEL sAppear = NSSelectorFromString(@"viewWillAppear");
         BOOL okAppear = DAIPSwizzleOwned(speedCls, sAppear, 'v', "", (IMP)DAI_Hook_Speed_ViewWillAppear, &owner);
         DAIPLogHook(@"默认倍速", NSStringFromClass(owner ?: speedCls), @"viewWillAppear", okAppear, DAIPMethodTypeDesc(speedCls, sAppear));
+
+        // 2B. Long-press custom speed override (1.5x ~ 4.0x)
+        SEL sSetRate = NSSelectorFromString(@"setPlaybackRate:");
+        char argT = DAIPArgTypeChar(speedCls, sSetRate, 2);
+        if (argT == 'd' || argT == 'f') {
+            IMP repl = (argT == 'd') ? (IMP)DAI_Hook_LongPress_SetRateDouble : (IMP)DAI_Hook_LongPress_SetRateFloat;
+            const char *argEnc = (argT == 'd') ? "d" : "f";
+            BOOL okLP = (DAISafeSwizzleAllowInherited(speedCls, sSetRate, NO, 'v', argEnc, repl) != NULL);
+            DAIPLogHook(@"长按自定义倍速", @"AWEDPlayerSpeedController", @"setPlaybackRate:", okLP, DAIPMethodTypeDesc(speedCls, sSetRate));
+        }
+        for (NSString *lpGetter in @[@"longPressFastSpeedRate", @"longPressSpeed", @"fastSpeedRate"]) {
+            SEL gSel = NSSelectorFromString(lpGetter);
+            char rT = DAIPReturnTypeChar(speedCls, gSel);
+            if (rT == 'd' || rT == 'f') {
+                IMP repl = (rT == 'd') ? (IMP)DAI_Hook_LongPress_GetRateDouble : (IMP)DAI_Hook_LongPress_GetRateFloat;
+                BOOL okG = (DAISafeSwizzleAllowInherited(speedCls, gSel, NO, rT, "", repl) != NULL);
+                DAIPLogHook(@"长按自定义倍速", @"AWEDPlayerSpeedController", lpGetter, okG, DAIPMethodTypeDesc(speedCls, gSel));
+            }
+        }
     } else {
         DAIPLogHook(@"默认倍速", @"AWEDPlayerSpeedController", @"(class)", NO, @"未找到该类");
+    }
+
+    for (NSString *pClsName in @[@"AWEDPlayerVideoController", @"AWEDPlayerVideoController_Merge", @"AWEPlayVideoViewController"]) {
+        Class pc = NSClassFromString(pClsName);
+        if (!pc) continue;
+        SEL sSetRate = NSSelectorFromString(@"setPlaybackRate:");
+        char argT = DAIPArgTypeChar(pc, sSetRate, 2);
+        if (argT == 'd' || argT == 'f') {
+            IMP repl = (argT == 'd') ? (IMP)DAI_Hook_LongPress_SetRateDouble : (IMP)DAI_Hook_LongPress_SetRateFloat;
+            const char *argEnc = (argT == 'd') ? "d" : "f";
+            BOOL okLP = (DAISafeSwizzleAllowInherited(pc, sSetRate, NO, 'v', argEnc, repl) != NULL);
+            if (okLP) DAIPLogHook(@"长按自定义倍速", pClsName, @"setPlaybackRate:", YES, DAIPMethodTypeDesc(pc, sSetRate));
+        }
     }
 
     // 3. Smart Recommend Feed Filters (AWEHotListDataController)
@@ -1357,6 +1496,23 @@ static void DAI_Hook_SetIsCommentPanelShowing(id self, SEL _cmd, BOOL showing) {
             DAIPLogHook(@"评论暂停", NSStringFromClass(owner ?: hc), @"setIsCommentPanelShowing:", YES, DAIPMethodTypeDesc(hc, sShow));
         }
     }
+
+    // 7. Block Lockscreen NowPlaying Card
+    Class npCls = [MPNowPlayingInfoCenter class];
+    if (npCls) {
+        BOOL okNP = (DAISafeSwizzleAllowInherited(npCls, @selector(setNowPlayingInfo:), NO, 'v', "@", (IMP)DAI_Hook_NowPlaying_SetInfo) != NULL);
+        DAIPLogHook(@"屏蔽锁屏卡片", @"MPNowPlayingInfoCenter", @"setNowPlayingInfo:", okNP, @"拦截锁屏/控制中心播放卡片");
+    }
+
+    // 8. Highest Quality Preference (AWEVideoModel bitRateModels / bitRate)
+    Class vmCls = NSClassFromString(@"AWEVideoModel");
+    if (vmCls) {
+        BOOL okBR = (DAISafeSwizzleAllowInherited(vmCls, NSSelectorFromString(@"bitRateModels"), NO, '@', "", (IMP)DAI_Hook_VideoModel_BitRateModels) != NULL);
+        if (!okBR) {
+            okBR = (DAISafeSwizzleAllowInherited(vmCls, NSSelectorFromString(@"bitRate"), NO, '@', "", (IMP)DAI_Hook_VideoModel_BitRateModels) != NULL);
+        }
+        DAIPLogHook(@"强制最高画质", @"AWEVideoModel", @"bitRateModels/bitRate", okBR, @"优先按最高码率排序");
+    }
 }
 
 + (void)handleCommentVCVisibility:(UIViewController *)vc isAppearing:(BOOL)appearing {
@@ -1418,6 +1574,13 @@ static void DAI_Hook_SetIsCommentPanelShowing(id self, SEL _cmd, BOOL showing) {
             }
         }
         DAIPSyncProgressTimer();
+        // Re-apply clean screen state to tracked interaction VCs
+        for (UIViewController *ivc in [gDAIInteractionVCs allObjects]) {
+            DAIPApplyCleanScreenToInteractionVC(ivc);
+        }
+        if ([DAIConfig shared].playbackBlockNowPlaying) {
+            [MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo = nil;
+        }
         // Re-apply default speed to active speed controllers
         double rate = [DAIConfig shared].playbackDefaultRate;
         for (id sc in [gDAISpeedControllers allObjects]) {
@@ -1448,12 +1611,18 @@ static void DAI_Hook_SetIsCommentPanelShowing(id self, SEL _cmd, BOOL showing) {
     NSMutableArray<NSString *> *parts = [NSMutableArray array];
     if (cfg.playbackAutoPlayNext) [parts addObject:@"连播"];
     if (fabs(cfg.playbackDefaultRate - 1.0) > 0.05) {
-        [parts addObject:[NSString stringWithFormat:@"%.2gx", cfg.playbackDefaultRate]];
+        [parts addObject:[NSString stringWithFormat:@"默认%.2gx", cfg.playbackDefaultRate]];
+    }
+    if (cfg.playbackLongPressRate >= 1.25) {
+        [parts addObject:[NSString stringWithFormat:@"长按%.2gx", cfg.playbackLongPressRate]];
     }
     if (cfg.playbackHomeFullscreen) [parts addObject:@"透明底栏"];
     if (cfg.playbackPinchGuard) [parts addObject:@"防清屏"];
     if (cfg.playbackPauseOnComment) [parts addObject:@"评论暂停"];
     if (cfg.playbackAlwaysShowProgress) [parts addObject:@"常显进度"];
+    if (cfg.playbackHighestQuality) [parts addObject:@"最高画质"];
+    if (cfg.playbackCleanScreenEnabled) [parts addObject:@"纯净清屏"];
+    if (cfg.playbackBlockNowPlaying) [parts addObject:@"屏蔽锁屏卡"];
     if (cfg.playbackFilterAds) [parts addObject:@"去广告"];
     if (cfg.playbackFilterLive) [parts addObject:@"去直播"];
     if (cfg.playbackLowLikesMin > 0) [parts addObject:[NSString stringWithFormat:@"<%ld赞", (long)cfg.playbackLowLikesMin]];
@@ -1462,14 +1631,14 @@ static void DAI_Hook_SetIsCommentPanelShowing(id self, SEL _cmd, BOOL showing) {
 
 + (NSString *)hookDiagnosticReport {
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"虎渐渐抖音助手 v%@ · 播放增强挂载自检\n", [DAIConfig pluginVersion]];
+    [out appendFormat:@"%@ v%@ · 播放增强挂载自检\n", [DAIConfig pluginDisplayName], [DAIConfig pluginVersion]];
     [out appendString:@"====================================\n"];
     [out appendFormat:@"当前启用项：%@\n", [self summaryTextForCurrentConfig]];
     [out appendFormat:@"已检测 Hook 节点：%lu 项\n\n", (unsigned long)gDAIPlaybackHookLogs.count];
     for (NSString *line in gDAIPlaybackHookLogs) {
         [out appendFormat:@"%@\n", line];
     }
-    [out appendString:@"\n说明：✅ 表示 40.6.0 运行时方法签名完全匹配并已生效；⚪ 表示该类未命中（若同类已有 ✅ 兜底则功能照常生效）。"];
+    [out appendString:@"\n说明：✅ 表示当前抖音运行时方法签名完全匹配并已生效；⚪ 表示该类未命中（若同类已有 ✅ 兜底则功能照常生效）。"];
     return out;
 }
 

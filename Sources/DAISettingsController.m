@@ -1,5 +1,7 @@
 #import "DAISettingsController.h"
+#import "DAIAuthorGate.h"
 #import "DAIConfig.h"
+#import "DAIDiagnosticLog.h"
 #import "DAITheme.h"
 #import "DAIApiClient.h"
 #import "DAIVideoExtractor.h"
@@ -10,10 +12,12 @@
 #import "DAIMusicRecognizer.h"
 #import "DAIJokerProfile.h"
 #import "DAIPlaybackEnhance.h"
+#import "DAIExtraEnhance.h"
 #import "DAIRecallGuard.h"
 #import "DAIMediaSaver.h"
 #import "DAIWorkInspector.h"
 #import "DAILiveLocalGift.h"
+#import "DAILiveEnhance.h"
 #import "DAIConfirmGuard.h"
 #import "DAIAutoSpark.h"
 #import "DAIVideoMetaLabel.h"
@@ -1067,7 +1071,7 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
     if (section == 0) return @"纯本机 UI 娱乐渲染模拟，绝不修改服务器真实资料，不影响真实点赞、关注、评论与私信。重启抖音默认持续保持伪装，仅在「我」主页主动下拉刷新或点击下方「立即退出伪装」时恢复原主页。";
     return nil;
 }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section == 0 ? 3 : 2; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section == 0 ? 4 : 2; }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     DAIConfig *cfg = [DAIConfig shared];
     if (indexPath.section == 0) {
@@ -1076,20 +1080,23 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
         UISwitch *sw = [[UISwitch alloc] init];
         sw.onTintColor = DAIAccentTeal();
         if (indexPath.row == 0) {
-            c.textLabel.text = @"启用「伪装主页」与他人主页快捷按钮";
-            c.detailTextLabel.text = cfg.hasAcceptedJokerDisclaimer
-                ? @"已通过免责确认 · 浏览他人主页封面右上角出现「✦ 伪装」按钮"
-                : @"首次开启需先阅读 10 秒并手动输入免责确认语句（不影响其他功能）";
-            sw.on = cfg.jokerEnabled && cfg.hasAcceptedJokerDisclaimer;
+            c.textLabel.text = @"启用「伪装主页」";
+            c.detailTextLabel.text = @"开启后在本机「我」主页显示自定义或一键克隆的资料";
+            sw.on = cfg.jokerEnabled;
             [sw addTarget:self action:@selector(toggleJoker:) forControlEvents:UIControlEventValueChanged];
         } else if (indexPath.row == 1) {
+            c.textLabel.text = @"他人主页右上角显示「✦ 克隆主页」按钮";
+            c.detailTextLabel.text = @"浏览他人主页时在背景图右上角显示快捷克隆入口，可随时关闭";
+            sw.on = cfg.jokerShowCloneButton;
+            [sw addTarget:self action:@selector(toggleCloneBtn:) forControlEvents:UIControlEventValueChanged];
+        } else if (indexPath.row == 2) {
             c.textLabel.text = @"「我」主页下拉刷新恢复原主页";
-            c.detailTextLabel.text = @"默认开启（仅在主页顶部用力下拉刷新恢复，正常下滑刷作品不触发）";
+            c.detailTextLabel.text = @"默认关闭，防止下拉刷新误取消伪装";
             sw.on = cfg.jokerPullRefreshRestore;
             [sw addTarget:self action:@selector(togglePullRestore:) forControlEvents:UIControlEventValueChanged];
         } else {
             c.textLabel.text = @"重启抖音后自动恢复原主页";
-            c.detailTextLabel.text = @"默认关闭（重启抖音仍持续保持伪装，直到手动恢复）";
+            c.detailTextLabel.text = @"默认关闭（重启抖音仍保持伪装，直到手动恢复）";
             sw.on = cfg.jokerAutoRestoreOnRestart;
             [sw addTarget:self action:@selector(toggleAutoRestore:) forControlEvents:UIControlEventValueChanged];
         }
@@ -1099,31 +1106,25 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
     }
     if (indexPath.row == 0) {
         UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-        c.textLabel.text = @"输入目标抖音号 / 个人主页分享链接";
+        c.textLabel.text = @"编辑伪装主页资料（头像 / 昵称 / 粉丝 / 获赞）";
         c.textLabel.textColor = DAIAccentTeal();
         NSString *cur = [DAIJokerProfile activeTargetSummary];
-        c.detailTextLabel.text = cur ? [NSString stringWithFormat:@"当前模拟中：%@", cur] : @"核对头像昵称后将本机「我」主页模拟为目标主页";
-        c.detailTextLabel.textColor = cur ? DAIAccentTeal() : [UIColor secondaryLabelColor];
+        c.detailTextLabel.text = cur ? [NSString stringWithFormat:@"当前模拟中：%@", cur] : @"手动微调本人资料，或去他人主页右上角点「✦ 克隆主页」";
+        c.detailTextLabel.textColor = cur ? DAIAccentTeal() : [DAITheme secondaryText];
         c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return c;
     }
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     c.textLabel.text = @"立即退出伪装 · 恢复本人原主页";
-    c.textLabel.textColor = [UIColor systemRedColor];
+    c.textLabel.textColor = [DAITheme coralDanger];
     return c;
 }
 - (void)toggleJoker:(UISwitch *)sw {
-    if (sw.on && ![DAIConfig shared].hasAcceptedJokerDisclaimer) {
-        [sw setOn:NO animated:YES];
-        __weak typeof(self) weakSelf = self;
-        [DAIJokerProfile presentDisclaimerGateFromViewController:self onAccepted:^{
-            [DAIConfig shared].jokerEnabled = YES;
-            [DAIJokerProfile syncWithConfig];
-            [weakSelf.tableView reloadData];
-        }];
-        return;
-    }
     [DAIConfig shared].jokerEnabled = sw.on;
+    [DAIJokerProfile syncWithConfig];
+}
+- (void)toggleCloneBtn:(UISwitch *)sw {
+    [DAIConfig shared].jokerShowCloneButton = sw.on;
     [DAIJokerProfile syncWithConfig];
 }
 - (void)togglePullRestore:(UISwitch *)sw {
@@ -1166,21 +1167,21 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (section == 0) return @"播放体验与手势控制";
     if (section == 1) return @"首页推荐流智能过滤（仅首页推荐）";
-    return @"40.6.0 运行时自检";
+    return @"41.6.0 运行时自检";
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 0) {
-        return @"自动连播直连抖音原生连播引擎并带循环兜底；默认倍速作用于 AWEDPlayerSpeedController，不干扰长按倍速，自动跳过图文与直播间。";
+        return @"自动连播直连抖音原生连播引擎并带循环兜底；支持独立设置默认倍速与长按屏幕边缘的自定义快进档位（最高 4.0x）。";
     }
     if (section == 1) {
         return @"过滤仅作用于首页推荐流 AWEHotListDataController 且带防空屏保底，绝不碰私信与全局网络。";
     }
-    return @"可随时查看每一条 40.6.0 Hook 的真实挂载状态与方法签名。";
+    return @"可随时查看每一条播放增强 Hook 的真实挂载状态与方法签名。";
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (section == 0) return 6;
+    if (section == 0) return 11;
     if (section == 1) return 3;
     return 1;
 }
@@ -1210,6 +1211,16 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
             return c;
         }
         if (indexPath.row == 2) {
+            UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+            c.textLabel.text = @"长按倍速自定义档位";
+            double lp = cfg.playbackLongPressRate;
+            c.detailTextLabel.text = (lp >= 1.25) ? [NSString stringWithFormat:@"%.2gx", lp] : @"原生 2.0x";
+            c.detailTextLabel.textColor = (lp >= 1.25) ? [DAITheme emeraldAccent] : [DAITheme secondaryText];
+            c.imageView.image = DAISymbolImage(@"forward.circle.fill", [DAITheme emeraldAccent]);
+            c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+            return c;
+        }
+        if (indexPath.row == 3) {
             UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
             c.selectionStyle = UITableViewCellSelectionStyleNone;
             c.textLabel.text = @"首页沉浸全屏（透明底栏）";
@@ -1219,7 +1230,7 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
             c.accessoryView = [DAITheme amberSwitchOn:cfg.playbackHomeFullscreen target:self action:@selector(toggleFullscreen:)];
             return c;
         }
-        if (indexPath.row == 3) {
+        if (indexPath.row == 4) {
             UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
             c.selectionStyle = UITableViewCellSelectionStyleNone;
             c.textLabel.text = @"防双指误触缩放清屏";
@@ -1235,14 +1246,42 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
         c.detailTextLabel.text = @"点开评论自动暂停播放，关掉评论区自动恢复播放";
         c.detailTextLabel.textColor = [DAITheme secondaryText];
         c.imageView.image = DAISymbolImage(@"pause.circle.fill", [DAITheme amberAccent]);
-        if (indexPath.row == 4) {
+        if (indexPath.row == 5) {
             c.accessoryView = [DAITheme amberSwitchOn:cfg.playbackPauseOnComment target:self action:@selector(togglePauseOnComment:)];
             return c;
         }
-        c.textLabel.text = @"常显视频进度条与时间";
-        c.detailTextLabel.text = @"在视频底部贴边常显进度条与 00:00 / 00:00 实时时间";
-        c.imageView.image = DAISymbolImage(@"slider.horizontal.3", [DAITheme amberAccent]);
-        c.accessoryView = [DAITheme amberSwitchOn:cfg.playbackAlwaysShowProgress target:self action:@selector(toggleAlwaysProgress:)];
+        if (indexPath.row == 6) {
+            c.textLabel.text = @"常显视频进度条与时间";
+            c.detailTextLabel.text = @"在视频底部贴边常显进度条与 00:00 / 00:00 实时时间";
+            c.imageView.image = DAISymbolImage(@"slider.horizontal.3", [DAITheme amberAccent]);
+            c.accessoryView = [DAITheme amberSwitchOn:cfg.playbackAlwaysShowProgress target:self action:@selector(toggleAlwaysProgress:)];
+            return c;
+        }
+        if (indexPath.row == 7) {
+            c.textLabel.text = @"强制最高画质播放";
+            c.detailTextLabel.text = @"优先选择最高码率档位（不兼容机型自动回退原生）";
+            c.imageView.image = DAISymbolImage(@"4k.tv.fill", [DAITheme emeraldAccent]);
+            c.accessoryView = [DAITheme amberSwitchOn:cfg.playbackHighestQuality target:self action:@selector(toggleHighestQuality:)];
+            return c;
+        }
+        if (indexPath.row == 8) {
+            c.textLabel.text = @"一键纯净清屏模式";
+            c.detailTextLabel.text = @"隐藏首页右侧互动栏与左下角文案，沉浸看视频";
+            c.imageView.image = DAISymbolImage(@"sparkles.tv.fill", [DAITheme amberAccent]);
+            c.accessoryView = [DAITheme amberSwitchOn:cfg.playbackCleanScreenEnabled target:self action:@selector(toggleCleanScreen:)];
+            return c;
+        }
+        if (indexPath.row == 9) {
+            c.textLabel.text = @"清屏时保留底部进度条";
+            c.detailTextLabel.text = @"纯净清屏状态下依然保留进度条与播放时长";
+            c.imageView.image = DAISymbolImage(@"rectangle.bottomthird.inset.filled", [DAITheme amberAccent]);
+            c.accessoryView = [DAITheme amberSwitchOn:cfg.playbackCleanKeepProgress target:self action:@selector(toggleCleanKeepProgress:)];
+            return c;
+        }
+        c.textLabel.text = @"屏蔽锁屏 NowPlaying 媒体卡片";
+        c.detailTextLabel.text = @"拦截抖音向锁屏/控制中心写入播放标题与封面";
+        c.imageView.image = DAISymbolImage(@"lock.slash.fill", [DAITheme coralDanger]);
+        c.accessoryView = [DAITheme amberSwitchOn:cfg.playbackBlockNowPlaying target:self action:@selector(toggleBlockNowPlaying:)];
         return c;
     }
 
@@ -1279,7 +1318,7 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
     }
 
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    c.textLabel.text = @"🔍 查看 40.6.0 挂载状态（自检）";
+    c.textLabel.text = @"🔍 查看 41.6.0 播放增强挂载自检";
     c.textLabel.textColor = [DAITheme emeraldAccent];
     c.imageView.image = DAISymbolImage(@"checkmark.seal.fill", [DAITheme emeraldAccent]);
     c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -1291,24 +1330,45 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
 - (void)togglePinchGuard:(UISwitch *)sw { [DAIConfig shared].playbackPinchGuard = sw.on; }
 - (void)togglePauseOnComment:(UISwitch *)sw { [DAIConfig shared].playbackPauseOnComment = sw.on; }
 - (void)toggleAlwaysProgress:(UISwitch *)sw { [DAIConfig shared].playbackAlwaysShowProgress = sw.on; [DAIPlaybackEnhance syncLiveUIWithConfig]; }
+- (void)toggleHighestQuality:(UISwitch *)sw { [DAIConfig shared].playbackHighestQuality = sw.on; [DAIPlaybackEnhance syncLiveUIWithConfig]; }
+- (void)toggleCleanScreen:(UISwitch *)sw { [DAIConfig shared].playbackCleanScreenEnabled = sw.on; [DAIPlaybackEnhance syncLiveUIWithConfig]; }
+- (void)toggleCleanKeepProgress:(UISwitch *)sw { [DAIConfig shared].playbackCleanKeepProgress = sw.on; [DAIPlaybackEnhance syncLiveUIWithConfig]; }
+- (void)toggleBlockNowPlaying:(UISwitch *)sw { [DAIConfig shared].playbackBlockNowPlaying = sw.on; [DAIPlaybackEnhance syncLiveUIWithConfig]; }
 - (void)toggleFilterAds:(UISwitch *)sw { [DAIConfig shared].playbackFilterAds = sw.on; }
 - (void)toggleFilterLive:(UISwitch *)sw { [DAIConfig shared].playbackFilterLive = sw.on; }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section == 0 && indexPath.row == 1) {
-        UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"选择默认播放倍速" message:@"新视频起播时自动生效，不影响手动长按倍速" preferredStyle:UIAlertControllerStyleActionSheet];
-        NSArray<NSNumber *> *rates = @[@1.0, @1.25, @1.5, @2.0];
+        UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"选择默认播放倍速" message:@"新视频起播时自动生效" preferredStyle:UIAlertControllerStyleActionSheet];
+        NSArray<NSNumber *> *rates = @[@1.0, @1.25, @1.5, @2.0, @2.5, @3.0];
         for (NSNumber *rn in rates) {
             double r = rn.doubleValue;
             NSString *title = (fabs(r - 1.0) < 0.05) ? @"1.0x（关闭默认倍速）" : [NSString stringWithFormat:@"%.2gx 播放", r];
-            [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
                 [DAIConfig shared].playbackDefaultRate = r;
                 [DAIPlaybackEnhance syncLiveUIWithConfig];
                 [self.tableView reloadData];
             }]];
         }
         [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        sheet.popoverPresentationController.sourceView = self.view;
+        [self presentViewController:sheet animated:YES completion:nil];
+        return;
+    }
+    if (indexPath.section == 0 && indexPath.row == 2) {
+        UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"长按快进自定义倍速" message:@"按住视频左右边缘快进时将按此档位播放" preferredStyle:UIAlertControllerStyleActionSheet];
+        NSArray<NSNumber *> *rates = @[@0.0, @1.5, @2.0, @2.5, @3.0, @4.0];
+        for (NSNumber *rn in rates) {
+            double r = rn.doubleValue;
+            NSString *title = (r < 1.0) ? @"恢复原生（2.0x）" : [NSString stringWithFormat:@"长按 %.2gx 快进", r];
+            [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+                [DAIConfig shared].playbackLongPressRate = r;
+                [self.tableView reloadData];
+            }]];
+        }
+        [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        sheet.popoverPresentationController.sourceView = self.view;
         [self presentViewController:sheet animated:YES completion:nil];
         return;
     }
@@ -1318,19 +1378,20 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
         for (NSNumber *mn in mins) {
             NSInteger m = mn.integerValue;
             NSString *title = (m == 0) ? @"关闭低赞过滤" : [NSString stringWithFormat:@"跳过低于 %ld 赞的视频", (long)m];
-            [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
                 [DAIConfig shared].playbackLowLikesMin = m;
                 [self.tableView reloadData];
             }]];
         }
         [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        sheet.popoverPresentationController.sourceView = self.view;
         [self presentViewController:sheet animated:YES completion:nil];
         return;
     }
     if (indexPath.section == 2) {
         NSString *report = [DAIPlaybackEnhance hookDiagnosticReport];
-        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"播放增强 40.6.0 挂载自检" message:report preferredStyle:UIAlertControllerStyleAlert];
-        [al addAction:[UIAlertAction actionWithTitle:@"复制报告" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"播放增强挂载自检" message:report preferredStyle:UIAlertControllerStyleAlert];
+        [al addAction:[UIAlertAction actionWithTitle:@"复制报告" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
             [UIPasteboard generalPasteboard].string = report;
         }]];
         [al addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleCancel handler:nil]];
@@ -1354,14 +1415,14 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return section == 0 ? @"防撤回开关与本地档案馆" : @"40.6.0 运行时自检";
+    return section == 0 ? @"防撤回开关与本地 SQLite 档案馆" : @"41.6.0 运行时自检";
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 0) {
-        return @"严格原样透传所有正常私信，绝不影响正常收发；仅在对方触发撤回（Recall Content Hided / setRecalled:YES）且本地已缓存原始消息时保留气泡显示、贴琥珀「已防撤回」标签并归档（最多 100 条）。";
+        return @"严格原样透传所有正常私信，绝不影响正常收发；对方撤回时保留气泡、贴「已防撤回」标签并归档到本地 SQLite（最多 2000 条，支持顶部关键词检索）。";
     }
-    return @"如遇到异常或想确认 40.6.0 挂载状态，点此一键查看每条私信 Hook 签名。";
+    return @"点此一键查看每条私信防撤回 Hook 的真实挂载状态。";
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -1401,7 +1462,7 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
     }
 
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    c.textLabel.text = @"🔍 查看 40.6.0 防撤回挂载状态（自检）";
+    c.textLabel.text = @"🔍 查看 41.6.0 防撤回挂载状态（自检）";
     c.textLabel.textColor = [DAITheme emeraldAccent];
     c.imageView.image = DAISymbolImage(@"checkmark.seal.fill", [DAITheme emeraldAccent]);
     c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -1424,7 +1485,7 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
     }
     if (indexPath.section == 1) {
         NSString *report = [DAIRecallGuard hookDiagnosticReport];
-        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"私信防撤回 40.6.0 挂载自检" message:report preferredStyle:UIAlertControllerStyleAlert];
+        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"私信防撤回挂载自检" message:report preferredStyle:UIAlertControllerStyleAlert];
         [al addAction:[UIAlertAction actionWithTitle:@"复制报告" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
             [UIPasteboard generalPasteboard].string = report;
         }]];
@@ -1526,27 +1587,13 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
     self.title = @"更新日志";
     self.releases = @[
         @{
-            @"version": @"v1.0.2 · 评论暂停 & 无水印修复 & 极速冷启动",
-            @"body": @"• 【新增 · 打开评论区暂停视频】：位于「播放增强」内（独立可开关），点开视频评论区自动暂停当前播放，关掉评论区自动恢复播放（原本手动暂停的视频不误播）\n"
-                     @"• 【修复 · 无水印保存失效】：修复 iOS 14+「仅添加照片」权限被误判拒绝问题；新增优先 H.264 兼容流与多 CDN 线路自动切换、HTTP 403 与 MP4 文件头校验、特殊编码自动 AVAssetExportSession 转封装、移除会误删写入中临时文件的定时器，并提供系统分享兜底\n"
-                     @"• 【性能与修复】：彻底修复 RootHide 冷启动卡顿（主路径 <5ms，耗时扫描移至后台）；恢复顶栏移除 t=0s 极速挂载与 24 层深度扫描；官方反馈渠道更新为 TG 频道 https://t.me/HJJHleper"
-        },
-        @{
-            @"version": @"v1.0.1 · 顶栏移除 & 自动清缓存 & iOS 14 兼容",
-            @"body": @"• 【新增 · 顶栏移除】：支持 12 个频道独立开关与自定义关键词，自动识别定位城市名，永久保护「推荐」\n"
-                     @"• 【新增 · 启动自动清理缓存】：冷启动触发 1 次，白名单保护登录态/草稿/私信记录\n"
-                     @"• 【修复】：移除 AVFAudio 硬链接完整支持 iOS 14.0+；修复本地刷礼余额刷新与自动续火花假成功提示"
-        },
-        @{
-            @"version": @"v1.0.0 · 首发完整版",
-            @"body": @"• 全新温暖琥珀炭黑控制面板，基于 DYYY 开源项目拓展，纯 Objective-C Runtime 编写，零 CydiaSubstrate 依赖、0ms 异步冷启动，完整适配抖音 40.6.0\n"
-                     @"• 【秒过小程序广告】：支持模式 1（稳健秒过）与模式 2（极速直过）跳过小程序/短剧激励视频，屏蔽「再看一个」，关闭时零挂载并内置 40.6.0 运行时自检\n"
-                     @"• 【启动自动更新弹窗】：内置国内 CDN 直连 + GitHub 官方接口双通道版本检测，新版本上线自动推送更新弹窗（支持一键前往下载、跳过此版本及手动检查更新）\n"
-                     @"• 【发布时间与属地】：原生挂载播放页底部固定槽位，自动上推作者名与文案，无边框柔和浅灰白小字显示精确到秒发布时间 + 省市区属地，轻点一键复制\n"
-                     @"• 【自动续火花】：自动识别登录 ID，IM 关系链 + 互关好友表 + 双游标关注分页三阶段全量扫描（支持备注名、实时搜索、按抖音号/UID 添加、底部一键测试发送），自定义允许时段，严格仅冷启动检测一次\n"
-                     @"• 【防误触与直播人数】：关注 / 点赞（含双击）/ 收藏独立二次确认 + 直播间右上角原生实时在线人数\n"
-                     @"• 【伪装主页】：10 秒免责确认门禁解锁，他人主页封面点「✦ 伪装」仅在本机「我」主页模拟资料、完整作品与首屏播放量；重启持续保持伪装，主动下拉刷新或设置页点恢复还原\n"
-                     @"• 【全套内置模块】：本地刷礼（零扣真钻）、小熊快捷悬浮球、长按视频快捷菜单、作品数据（支持 TikHub 单 Key 查精确播放量）、无水印保存、消息防撤回与档案馆、播放增强、AI 助手、关注清理、一键识曲"
+            @"version": @"v1.0.1 · 全都能抖音助手 首发全功能液态玻璃版",
+            @"body": @"• 【视觉重构】：全系一、二级设置页统一升级为液态玻璃半透明材质，顶部常驻全局搜索，底部悬浮 4 分栏导航（播放外观 / 媒体下载 / 社交互动 / 工具关于）\n"
+                     @"• 【关注解锁与频道】：接入关注作者 @TOPgghY 真机检测解锁门禁；留言反馈与版本公告统一迁至官方 TG 频道（国内更新服务器预留接口，待配置）\n"
+                     @"• 【无水印媒体与评论保存】：修复抖音 41.6.0 长按菜单挂载，补齐点击原生「保存本地」拦截转无水印；新增视频多画质切换、图集网格多选、实况 LivePhoto 保存，以及评论区图片/表情包长按无水印保存（支持动图）\n"
+                     @"• 【伪装主页升级】：支持自定义本人获赞与粉丝数，并在他人主页背景图右上角新增「✦ 克隆主页」一键按钮（含头像与背景图，设置内可随时关闭）\n"
+                     @"• 【播放、底栏与直播增强】：新增底栏指定按钮隐藏（商城/同城/朋友/+拍摄/消息/红点）、直播间清屏/去挂件/自动原画、长按快进自定义倍速（最高 4.0x）、强制最高画质、一键清屏与屏蔽锁屏 NowPlaying\n"
+                     @"• 【安全与工具】：消息防撤回升级为本地 SQLite 归档检索；API Key 迁入系统 Keychain；新增配置 JSON 剪贴板/文件导入导出备份与 41.6.0 真机命中探测日志"
         }
     ];
 }
@@ -1590,12 +1637,12 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section == 0) return @"本插件基于 DYYY 开源项目进行开发与拓展，完全免费开源；已在抖音 40.6.0 测试通过，其他版本可能存在兼容性差异。";
+    if (section == 0) return @"全都能抖音助手 · 适配抖音 41.6.0 与 iOS 14.0+ / iOS 27，零越狱依赖。留言反馈与更新公告请加入官方 TG 频道。";
     return nil;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (section == 0) return 7;
+    if (section == 0) return 6;
     if (section == 1) return 3;
     return 1;
 }
@@ -1606,11 +1653,11 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == 0) {
-        if (indexPath.row == 6) {
+        if (indexPath.row == 5) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            cell.textLabel.text = @"启动自动检查更新";
-            cell.detailTextLabel.text = @"有新版本发布时冷启动自动弹出更新提示";
+            cell.textLabel.text = @"启动自动更新提示";
+            cell.detailTextLabel.text = @"接入国内更新服务器后，有新版本将自动弹窗提示";
             cell.detailTextLabel.textColor = [DAITheme secondaryText];
             cell.imageView.image = DAISymbolImage(@"arrow.triangle.2.circlepath.circle.fill", [DAITheme emeraldAccent]);
             cell.accessoryView = [DAITheme amberSwitchOn:[DAIConfig shared].autoCheckUpdateEnabled target:self action:@selector(toggleAutoUpdate:)];
@@ -1623,7 +1670,7 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
             cell.imageView.image = DAISymbolImage(@"sparkles", DAIAccentTeal());
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
         } else if (indexPath.row == 1) {
-            cell.textLabel.text = @"当前版本";
+            cell.textLabel.text = @"版本与署名";
             cell.detailTextLabel.text = [NSString stringWithFormat:@"v%@", [DAIConfig pluginVersion]];
             cell.imageView.image = DAISymbolImage(@"tag.fill", DAIAccentTeal());
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
@@ -1633,32 +1680,17 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
             cell.imageView.image = DAISymbolImage(@"hammer.fill", [UIColor systemOrangeColor]);
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
         } else if (indexPath.row == 3) {
-            cell.textLabel.text = @"蓝奏云发布页";
-            cell.detailTextLabel.text = [NSString stringWithFormat:@"提取码 %@", [DAIConfig downloadPasscode]];
-            cell.detailTextLabel.textColor = [DAITheme amberLightText];
-            cell.imageView.image = DAISymbolImage(@"icloud.and.arrow.down.fill", [UIColor systemBlueColor]);
-            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-        } else if (indexPath.row == 4) {
-            cell.textLabel.text = @"TG 频道与反馈";
-            cell.detailTextLabel.text = @"t.me/HJJHleper";
+            cell.textLabel.text = @"官方 TG 频道（留言与更新）";
+            cell.detailTextLabel.text = @"点此加入 / 复制";
             cell.detailTextLabel.textColor = [DAITheme amberLightText];
             cell.imageView.image = DAISymbolImage(@"paperplane.fill", [DAITheme amberAccent]);
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         } else {
-            cell.textLabel.text = @"立即检查更新";
-            cell.detailTextLabel.text = self.isCheckingUpdate ? @"正在检测中…" : @"在线检测最新版本";
+            cell.textLabel.text = @"检查更新提示";
+            cell.detailTextLabel.text = self.isCheckingUpdate ? @"检测中…" : @"查看更新状态";
             cell.detailTextLabel.textColor = self.isCheckingUpdate ? [DAITheme amberLightText] : [DAITheme emeraldAccent];
             cell.imageView.image = DAISymbolImage(@"icloud.and.arrow.down.fill", [DAITheme emeraldAccent]);
-            if (self.isCheckingUpdate) {
-                UIActivityIndicatorView *sp = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-                sp.color = [DAITheme amberAccent];
-                [sp startAnimating];
-                cell.accessoryView = sp;
-                cell.accessoryType = UITableViewCellAccessoryNone;
-            } else {
-                cell.accessoryView = nil;
-                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-            }
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         }
         return cell;
     }
@@ -1668,18 +1700,18 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         if (indexPath.row == 0) {
             cell.textLabel.text = @"使用须知与免责声明";
-            cell.detailTextLabel.text = @"查看完整免责声明、合规条款与开源说明";
-            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+            cell.detailTextLabel.text = @"查看免责条款、隐私承诺与 TG 频道";
+            cell.detailTextLabel.textColor = [DAITheme secondaryText];
             cell.imageView.image = DAISymbolImage(@"doc.text.fill", DAIAccentTeal());
         } else if (indexPath.row == 1) {
             cell.textLabel.text = @"使用说明";
-            cell.detailTextLabel.text = @"长按视频菜单、全部核心功能与常见问题教程";
-            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+            cell.detailTextLabel.text = @"长按视频菜单、全部核心功能与常见问题";
+            cell.detailTextLabel.textColor = [DAITheme secondaryText];
             cell.imageView.image = DAISymbolImage(@"book.fill", [UIColor systemIndigoColor]);
         } else {
             cell.textLabel.text = @"更新日志";
-            cell.detailTextLabel.text = @"查看 v1.0.0 以来每次版本更新记录";
-            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+            cell.detailTextLabel.text = [NSString stringWithFormat:@"查看 v%@ 起的版本更新记录", [DAIConfig pluginVersion]];
+            cell.detailTextLabel.textColor = [DAITheme secondaryText];
             cell.imageView.image = DAISymbolImage(@"clock.arrow.circlepath", [DAITheme emeraldAccent]);
         }
         return cell;
@@ -1687,10 +1719,10 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
 
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
     cell.textLabel.text = @"恢复默认设置";
-    cell.textLabel.textColor = [UIColor systemRedColor];
+    cell.textLabel.textColor = [DAITheme coralDanger];
     cell.detailTextLabel.text = @"可选择保留已填 API Key 或全部重置";
-    cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
-    cell.imageView.image = DAISymbolImage(@"arrow.counterclockwise", [UIColor systemRedColor]);
+    cell.detailTextLabel.textColor = [DAITheme secondaryText];
+    cell.imageView.image = DAISymbolImage(@"arrow.counterclockwise", [DAITheme coralDanger]);
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;
 }
@@ -1698,40 +1730,22 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section == 0 && indexPath.row == 3) {
-        NSString *repo = [DAIConfig repoURLString];
-        NSString *pass = [DAIConfig downloadPasscode];
-        NSString *desc = pass.length > 0 ? [NSString stringWithFormat:@"%@\n提取码：%@", repo, pass] : repo;
-        UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"蓝奏云官方发布页" message:desc preferredStyle:UIAlertControllerStyleActionSheet];
-        [sheet addAction:[UIAlertAction actionWithTitle:@"打开蓝奏云（自动复制提取码）" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-            if (pass.length > 0) [UIPasteboard generalPasteboard].string = pass;
-            NSURL *u = [NSURL URLWithString:repo];
-            if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
-        }]];
-        [sheet addAction:[UIAlertAction actionWithTitle:@"复制链接与提取码" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-            [UIPasteboard generalPasteboard].string = desc;
-        }]];
-        [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-        [self presentViewController:sheet animated:YES completion:nil];
-        return;
-    }
-
-    if (indexPath.section == 0 && indexPath.row == 4) {
-        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"TG 频道与功能反馈"
-                                                                    message:@"欢迎加入官方 TG 频道获取更新与反馈建议：\nhttps://t.me/HJJHleper"
+        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"官方 TG 频道（留言与更新）"
+                                                                    message:[NSString stringWithFormat:@"欢迎加入 TG 频道留言反馈与获取版本更新：\n%@", kDAITelegramChannelURL]
                                                              preferredStyle:UIAlertControllerStyleAlert];
-        [al addAction:[UIAlertAction actionWithTitle:@"打开 TG 频道" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-            NSURL *u = [NSURL URLWithString:@"https://t.me/HJJHleper"];
+        [al addAction:[UIAlertAction actionWithTitle:@"打开 TG 频道" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            NSURL *u = [NSURL URLWithString:kDAITelegramChannelURL];
             if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
         }]];
-        [al addAction:[UIAlertAction actionWithTitle:@"复制频道链接" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-            [UIPasteboard generalPasteboard].string = @"https://t.me/HJJHleper";
+        [al addAction:[UIAlertAction actionWithTitle:@"复制频道链接" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            [UIPasteboard generalPasteboard].string = kDAITelegramChannelURL;
         }]];
         [al addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleCancel handler:nil]];
         [self presentViewController:al animated:YES completion:nil];
         return;
     }
 
-    if (indexPath.section == 0 && indexPath.row == 5) {
+    if (indexPath.section == 0 && indexPath.row == 4) {
         if (self.isCheckingUpdate) return;
         self.isCheckingUpdate = YES;
         [self.tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
@@ -1739,7 +1753,7 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
         [DAIUpdateChecker checkManuallyFromViewController:self completion:^{
             if (!weakSelf) return;
             weakSelf.isCheckingUpdate = NO;
-            [weakSelf.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:5 inSection:0]] withRowAnimation:UITableViewRowAnimationNone];
+            [weakSelf.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:4 inSection:0]] withRowAnimation:UITableViewRowAnimationNone];
         }];
         return;
     }
@@ -1779,6 +1793,1052 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
 - (void)dai_dismissQuickModal;
 @end
 
+#pragma mark - 9. Privacy, Copyable Log & 1.2.0 4-Tab Liquid Glass Hub with Search & Author Gate
+
+@interface DAIPrivacyCommentSettingsVC : DAIAmberBaseTableViewController
+@end
+
+@implementation DAIPrivacyCommentSettingsVC
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+- (void)viewDidLoad { [super viewDidLoad]; self.title = @"私信隐私与评论增强"; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    if (section == 0) return @"私信隐私保护";
+    if (section == 1) return @"评论增强与系统杂项";
+    return @"41.6.0 真机命中日志";
+}
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    if (section == 0) return 2;
+    if (section == 1) return 3;
+    return 1;
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    DAIConfig *cfg = [DAIConfig shared];
+    if (indexPath.section == 2) {
+        UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        c.textLabel.text = @"🔍 查看隐私 / 评论图 / 屏蔽更新 命中日志";
+        c.textLabel.textColor = [DAITheme emeraldAccent];
+        c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        return c;
+    }
+    UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    c.selectionStyle = UITableViewCellSelectionStyleNone;
+    c.detailTextLabel.textColor = [DAITheme secondaryText];
+    if (indexPath.section == 0 && indexPath.row == 0) {
+        c.textLabel.text = @"屏蔽私信已读回执";
+        c.detailTextLabel.text = @"查看私信时拦截向对方上报已读状态";
+        c.accessoryView = [DAITheme amberSwitchOn:cfg.privacyBlockReadReceipt target:self action:@selector(toggleReadReceipt:)];
+    } else if (indexPath.section == 0 && indexPath.row == 1) {
+        c.textLabel.text = @"隐藏「正在输入…」状态";
+        c.detailTextLabel.text = @"打字时不向聊天对方推送正在输入提示";
+        c.accessoryView = [DAITheme amberSwitchOn:cfg.privacyHideTypingStatus target:self action:@selector(toggleHideTyping:)];
+    } else if (indexPath.section == 1 && indexPath.row == 0) {
+        c.textLabel.text = @"评论区图片 / 表情包长按无水印保存";
+        c.detailTextLabel.text = @"长按评论图片或动图表情包弹出无水印原图保存菜单";
+        c.accessoryView = [DAITheme amberSwitchOn:cfg.commentMediaSaveEnabled target:self action:@selector(toggleCommentMedia:)];
+    } else if (indexPath.section == 1 && indexPath.row == 1) {
+        c.textLabel.text = @"复制评论自动去掉 @用户名";
+        c.detailTextLabel.text = @"复制评论文本时自动过滤开头的 @ 提及前缀";
+        c.accessoryView = [DAITheme amberSwitchOn:cfg.commentCopyStripAt target:self action:@selector(toggleStripAt:)];
+    } else {
+        c.textLabel.text = @"屏蔽抖音官方版本更新弹窗";
+        c.detailTextLabel.text = @"拦截抖音冷启动版本更新提示框";
+        c.accessoryView = [DAITheme amberSwitchOn:cfg.blockDouyinUpdateEnabled target:self action:@selector(toggleBlockUpdate:)];
+    }
+    return c;
+}
+- (void)toggleReadReceipt:(UISwitch *)sw { [DAIConfig shared].privacyBlockReadReceipt = sw.on; }
+- (void)toggleHideTyping:(UISwitch *)sw { [DAIConfig shared].privacyHideTypingStatus = sw.on; }
+- (void)toggleCommentMedia:(UISwitch *)sw { [DAIConfig shared].commentMediaSaveEnabled = sw.on; }
+- (void)toggleStripAt:(UISwitch *)sw { [DAIConfig shared].commentCopyStripAt = sw.on; }
+- (void)toggleBlockUpdate:(UISwitch *)sw { [DAIConfig shared].blockDouyinUpdateEnabled = sw.on; }
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section == 2) {
+        NSString *rep = [DAIExtraEnhance hookDiagnosticReport];
+        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"隐私 / 评论 / 更新 命中日志" message:rep preferredStyle:UIAlertControllerStyleAlert];
+        [al addAction:[UIAlertAction actionWithTitle:@"复制" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            [UIPasteboard generalPasteboard].string = rep;
+        }]];
+        [al addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:al animated:YES completion:nil];
+    }
+}
+@end
+
+#pragma mark - 9.1 Config JSON Local Backup & Restore (剪贴板 / 文件)
+
+@interface DAIConfigBackupViewController : DAIAmberBaseTableViewController <UIDocumentPickerDelegate>
+@end
+
+@implementation DAIConfigBackupViewController
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+- (void)viewDidLoad { [super viewDidLoad]; self.title = @"配置导入与导出备份"; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return section == 0 ? @"导出当前配置（JSON）" : @"恢复已备份配置";
+}
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section == 0) return @"为保护账号安全，导出 JSON 自动排除 AI API Key、解析密钥与私信撤回记录，仅备份功能开关与视觉参数。";
+    return @"导入后将立即同步悬浮球、液态玻璃底栏、播放增强与直播间设置。";
+}
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return 2; }
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    c.detailTextLabel.textColor = [DAITheme secondaryText];
+    if (indexPath.section == 0 && indexPath.row == 0) {
+        c.textLabel.text = @"导出配置 JSON 到剪贴板";
+        c.detailTextLabel.text = @"一键复制全部开关配置，方便跨设备粘贴恢复";
+        c.imageView.image = DAISymbolImage(@"doc.on.clipboard.fill", [DAITheme amberAccent]);
+    } else if (indexPath.section == 0 && indexPath.row == 1) {
+        c.textLabel.text = @"导出为 .json 备份文件";
+        c.detailTextLabel.text = @"通过系统分享存入「文件」App 或隔空投送";
+        c.imageView.image = DAISymbolImage(@"square.and.arrow.up.fill", [DAITheme emeraldAccent]);
+    } else if (indexPath.section == 1 && indexPath.row == 0) {
+        c.textLabel.text = @"从剪贴板导入配置 JSON";
+        c.detailTextLabel.text = @"读取剪贴板中的 JSON 文本并应用";
+        c.imageView.image = DAISymbolImage(@"arrow.down.doc.fill", [DAITheme amberAccent]);
+    } else {
+        c.textLabel.text = @"从本地 .json 文件导入配置";
+        c.detailTextLabel.text = @"打开系统「文件」选择器载入备份文件";
+        c.imageView.image = DAISymbolImage(@"folder.fill", [DAITheme emeraldAccent]);
+    }
+    return c;
+}
+- (void)applyImportedJSON:(NSString *)jsonStr {
+    NSError *err = nil;
+    BOOL ok = [[DAIConfig shared] importSettingsFromJSONString:jsonStr error:&err];
+    if (ok) {
+        [DAIFloatingButton syncVisibilityWithConfig];
+        [DAIGlassTheme refreshAllVisibleTargets];
+        [DAIPlaybackEnhance syncLiveUIWithConfig];
+        [DAILiveEnhance syncLiveUIWithConfig];
+        [DAIJokerProfile syncWithConfig];
+    }
+    UIAlertController *al = [UIAlertController alertControllerWithTitle:(ok ? @"✅ 配置导入成功" : @"❌ 导入失败")
+                                                                message:(ok ? @"全部功能开关与主题参数已即时恢复生效。" : (err.localizedDescription ?: @"JSON 内容格式不正确"))
+                                                         preferredStyle:UIAlertControllerStyleAlert];
+    [al addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:al animated:YES completion:nil];
+}
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section == 0 && indexPath.row == 0) {
+        NSString *json = [[DAIConfig shared] exportSettingsJSONString];
+        [UIPasteboard generalPasteboard].string = json;
+        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"✅ 已导出到剪贴板"
+                                                                    message:[NSString stringWithFormat:@"共 %lu 字符（已自动脱敏，不含 API Key）。", (unsigned long)json.length]
+                                                             preferredStyle:UIAlertControllerStyleAlert];
+        [al addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:al animated:YES completion:nil];
+    } else if (indexPath.section == 0 && indexPath.row == 1) {
+        NSString *json = [[DAIConfig shared] exportSettingsJSONString];
+        NSString *fname = [NSString stringWithFormat:@"QuanDouNeng_v%@_backup.json", [DAIConfig pluginVersion]];
+        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:fname];
+        [json writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        UIActivityViewController *avc = [[UIActivityViewController alloc] initWithActivityItems:@[[NSURL fileURLWithPath:path]] applicationActivities:nil];
+        avc.popoverPresentationController.sourceView = self.view;
+        [self presentViewController:avc animated:YES completion:nil];
+    } else if (indexPath.section == 1 && indexPath.row == 0) {
+        NSString *clip = [UIPasteboard generalPasteboard].string ?: @"";
+        [self applyImportedJSON:clip];
+    } else {
+        UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[@"public.json", @"public.plain-text"]
+                                                                                                        inMode:UIDocumentPickerModeImport];
+        picker.delegate = self;
+        [self presentViewController:picker animated:YES completion:nil];
+    }
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *u = urls.firstObject;
+    if (!u) return;
+    BOOL scoped = [u startAccessingSecurityScopedResource];
+    NSString *text = [NSString stringWithContentsOfURL:u encoding:NSUTF8StringEncoding error:nil];
+    if (scoped) [u stopAccessingSecurityScopedResource];
+    [self applyImportedJSON:text ?: @""];
+}
+@end
+
+@interface DAICopyableRunLogViewController : UIViewController
+@end
+
+@implementation DAICopyableRunLogViewController {
+    UITextView *_logTextView;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"运行日志（可复制）";
+    [DAITheme applyAmberStyleToViewController:self];
+    [DAIDiagnosticLog recordEvent:@"打开可复制运行日志"];
+
+    UIBarButtonItem *copyItem = [[UIBarButtonItem alloc] initWithTitle:@"复制日志"
+                                                                 style:UIBarButtonItemStyleDone
+                                                                target:self
+                                                                action:@selector(copyLog)];
+    UIBarButtonItem *clearItem = [[UIBarButtonItem alloc] initWithTitle:@"清空"
+                                                                  style:UIBarButtonItemStylePlain
+                                                                 target:self
+                                                                 action:@selector(confirmClearLog)];
+    self.navigationItem.rightBarButtonItems = @[copyItem, clearItem];
+
+    _logTextView = [[UITextView alloc] initWithFrame:CGRectZero];
+    _logTextView.translatesAutoresizingMaskIntoConstraints = NO;
+    _logTextView.editable = NO;
+    _logTextView.selectable = YES;
+    _logTextView.font = [UIFont monospacedSystemFontOfSize:12.0 weight:UIFontWeightRegular];
+    _logTextView.textColor = [DAITheme primaryText];
+    _logTextView.backgroundColor = [DAITheme cardBg];
+    _logTextView.layer.cornerRadius = 14.0;
+    _logTextView.layer.borderWidth = 0.6;
+    _logTextView.layer.borderColor = [DAITheme cardBorder].CGColor;
+    _logTextView.textContainerInset = UIEdgeInsetsMake(14, 12, 14, 12);
+    [self.view addSubview:_logTextView];
+    [NSLayoutConstraint activateConstraints:@[
+        [_logTextView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:12],
+        [_logTextView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-12],
+        [_logTextView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:12],
+        [_logTextView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-12]
+    ]];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    _logTextView.text = [DAIDiagnosticLog copyableReport];
+}
+
+- (void)copyLog {
+    [UIPasteboard generalPasteboard].string = [DAIDiagnosticLog copyableReport];
+    UIAlertController *al = [UIAlertController alertControllerWithTitle:@"日志已复制"
+                                                                message:@"已复制到剪贴板，不含账号、消息正文、媒体内容或 API Key。"
+                                                         preferredStyle:UIAlertControllerStyleAlert];
+    [al addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:al animated:YES completion:nil];
+}
+
+- (void)confirmClearLog {
+    UIAlertController *al = [UIAlertController alertControllerWithTitle:@"清空运行日志？"
+                                                                message:@"清空后无法恢复。"
+                                                         preferredStyle:UIAlertControllerStyleAlert];
+    [al addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [al addAction:[UIAlertAction actionWithTitle:@"清空" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *a) {
+        [DAIDiagnosticLog clear];
+        self->_logTextView.text = [DAIDiagnosticLog copyableReport];
+    }]];
+    [self presentViewController:al animated:YES completion:nil];
+}
+
+@end
+
+@interface DAIHubItemSpec : NSObject
+@property (nonatomic, assign) NSInteger tabIndex; // 0:播放外观 1:媒体下载 2:社交互动 3:工具关于
+@property (nonatomic, copy) NSString *itemId;
+@property (nonatomic, copy) NSString *title;
+@property (nonatomic, copy) NSString *keywords;
+@property (nonatomic, copy) NSString *iconName;
+@property (nonatomic, strong) UIColor *iconTint;
+@property (nonatomic, copy) NSString *(^subtitleProvider)(void);
+@property (nonatomic, copy, nullable) BOOL (^switchGetter)(void);
+@property (nonatomic, copy, nullable) void (^switchSetter)(BOOL on);
+@property (nonatomic, copy, nullable) void (^tapAction)(UIViewController *host);
+@end
+
+@implementation DAIHubItemSpec
+@end
+
+@interface DAIHubRootViewController : UIViewController <UITableViewDelegate, UITableViewDataSource, UISearchBarDelegate>
+@property (nonatomic, strong) UISearchBar *searchBar;
+@property (nonatomic, strong) UITableView *tableView;
+@property (nonatomic, strong) UIVisualEffectView *floatingTabBar;
+@property (nonatomic, strong) NSArray<UIButton *> *tabButtons;
+@property (nonatomic, strong) NSArray<DAIHubItemSpec *> *allItems;
+@property (nonatomic, strong) NSArray<DAIHubItemSpec *> *filteredItems;
+@property (nonatomic, assign) NSInteger selectedTabIndex;
+@property (nonatomic, assign) BOOL isSearching;
+@property (nonatomic, strong, nullable) UIView *authorGateOverlay;
+@end
+
+@implementation DAIHubRootViewController
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = [NSString stringWithFormat:@"%@ v%@", [DAIConfig pluginDisplayName], [DAIConfig pluginVersion]];
+    [DAITheme applyAmberStyleToViewController:self];
+    [DAIDiagnosticLog recordEvent:@"打开 4 底栏液态玻璃设置中心"];
+
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"完成"
+                                                                              style:UIBarButtonItemStyleDone
+                                                                             target:self
+                                                                             action:@selector(closeHub)];
+
+    [self buildAllItemSpecs];
+    [self setupSearchAndTable];
+    [self setupLiquidGlassTabBar];
+    [self selectTabIndex:0 animated:NO];
+
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleAuthorDidUnlock)
+                                                 name:DAIAuthorGateDidUnlockNotification
+                                               object:nil];
+
+    if (![DAIAuthorGate isUnlocked]) {
+        [self showAuthorFollowGateOverlay];
+    }
+}
+
+- (void)handleAuthorDidUnlock {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self.authorGateOverlay removeFromSuperview];
+        self.authorGateOverlay = nil;
+        [self.tableView reloadData];
+    });
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [DAITheme applyAmberStyleToViewController:self];
+    [self.tableView reloadData];
+}
+
+- (void)closeHub {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (DAIHubItemSpec *)makeItemTab:(NSInteger)tab
+                             id:(NSString *)iid
+                          title:(NSString *)title
+                       keywords:(NSString *)kw
+                           icon:(NSString *)icon
+                           tint:(UIColor *)tint
+                       subtitle:(NSString *(^)(void))sub
+                            tap:(void (^)(UIViewController *host))tap {
+    DAIHubItemSpec *s = [[DAIHubItemSpec alloc] init];
+    s.tabIndex = tab;
+    s.itemId = iid;
+    s.title = title;
+    s.keywords = kw ?: @"";
+    s.iconName = icon;
+    s.iconTint = tint ?: [DAITheme amberAccent];
+    s.subtitleProvider = sub;
+    s.tapAction = tap;
+    return s;
+}
+
+- (DAIHubItemSpec *)makeSwitchTab:(NSInteger)tab
+                               id:(NSString *)iid
+                            title:(NSString *)title
+                         keywords:(NSString *)kw
+                             icon:(NSString *)icon
+                             tint:(UIColor *)tint
+                         subtitle:(NSString *(^)(void))sub
+                           getter:(BOOL (^)(void))getter
+                           setter:(void (^)(BOOL on))setter {
+    DAIHubItemSpec *s = [self makeItemTab:tab id:iid title:title keywords:kw icon:icon tint:tint subtitle:sub tap:nil];
+    s.switchGetter = getter;
+    s.switchSetter = setter;
+    return s;
+}
+
+- (void)buildAllItemSpecs {
+    NSMutableArray<DAIHubItemSpec *> *items = [NSMutableArray array];
+
+    // ================= Tab 0: 播放与外观 =================
+    [items addObject:[self makeSwitchTab:0 id:@"floating_ball" title:@"显示快捷悬浮球"
+                                keywords:@"悬浮球 快捷 倍速 小熊 浮窗"
+                                    icon:@"circle.grid.3x3.circle.fill" tint:[DAITheme amberAccent]
+                                subtitle:^NSString *{ return @"点按呼出功能中心 · 长按呼出液态倍速菜单"; }
+                                  getter:^BOOL{ return [DAIConfig shared].pluginEnabled; }
+                                  setter:^(BOOL on) {
+                                      DAIConfig *c = [DAIConfig shared];
+                                      c.pluginEnabled = on;
+                                      if (on) c.hasAcceptedNotice = YES;
+                                      [DAIFloatingButton syncVisibilityWithConfig];
+                                      [DAIDiagnosticLog recordEvent:(on ? @"快捷悬浮球已开启" : @"快捷悬浮球已关闭")];
+                                  }]];
+
+    [items addObject:[self makeItemTab:0 id:@"glass_theme" title:@"琉璃液态主题"
+                              keywords:@"玻璃 液态 磨砂 透明 底栏 药丸 主题 外观"
+                                  icon:@"sparkles.rectangle.stack.fill" tint:[UIColor systemTealColor]
+                              subtitle:^NSString *{ return [DAIGlassTheme summaryTextForCurrentConfig]; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[DAIGlassTheme createSettingsViewController] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:0 id:@"playback" title:@"播放增强"
+                              keywords:@"播放 连播 倍速 全屏 透明底栏 进度条 最高画质 HDR 清屏 NowPlaying 广告 过滤"
+                                  icon:@"bolt.circle.fill" tint:[DAITheme amberAccent]
+                              subtitle:^NSString *{ return [DAIPlaybackEnhance summaryTextForCurrentConfig]; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[[DAIPlaybackSettingsViewController alloc] init] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:0 id:@"topbar" title:@"顶栏移除"
+                              keywords:@"顶栏 净化 隐藏 红点 推荐 关注 商城 直播"
+                                  icon:@"rectangle.topthird.inset.filled" tint:[DAITheme amberAccent]
+                              subtitle:^NSString *{ return [DAITopBarCleaner summaryTextForCurrentConfig]; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[DAITopBarCleaner createSettingsViewController] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:0 id:@"bottombar" title:@"底栏按钮隐藏"
+                              keywords:@"底栏 导航栏 隐藏 商城 同城 朋友 加号 拍摄 消息 红点"
+                                  icon:@"rectangle.bottomthird.inset.filled" tint:[DAITheme amberAccent]
+                              subtitle:^NSString *{ return [DAIGlassTheme bottomBarCleanerSummaryText]; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[DAIGlassTheme createBottomBarCleanerSettingsViewController] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:0 id:@"live_enhance" title:@"直播间增强（清屏 / 去挂件 / 原画）"
+                              keywords:@"直播 清屏 挂件 福袋 购物车 最高画质 原画 蓝光"
+                                  icon:@"sparkles.tv.fill" tint:[UIColor systemTealColor]
+                              subtitle:^NSString *{ return [DAILiveEnhance summaryTextForCurrentConfig]; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[DAILiveEnhance createSettingsViewController] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:0 id:@"video_meta" title:@"发布时间与属地"
+                              keywords:@"发布时间 IP 属地 城市 标签"
+                                  icon:@"clock.badge.checkmark.fill" tint:[DAITheme emeraldAccent]
+                              subtitle:^NSString *{ return [DAIVideoMetaLabel summaryTextForCurrentConfig]; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[DAIVideoMetaLabel createSettingsViewController] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:0 id:@"miniapp_ad" title:@"秒过小程序广告"
+                              keywords:@"小程序 广告 激励 视频 秒过"
+                                  icon:@"forward.end.fill" tint:[DAITheme amberAccent]
+                              subtitle:^NSString *{ return [DAIMiniAppAdSkip summaryTextForCurrentConfig]; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[DAIMiniAppAdSkip createSettingsViewController] animated:YES];
+                                   }]];
+
+    // ================= Tab 1: 媒体与下载 =================
+    [items addObject:[self makeItemTab:1 id:@"media_saver" title:@"无水印保存（多画质 / 图集多选 / LivePhoto）"
+                              keywords:@"下载 保存 无水印 视频 图集 多选 LivePhoto 实况 批量 原声 头像 画质"
+                                  icon:@"arrow.down.circle.fill" tint:[DAITheme emeraldAccent]
+                              subtitle:^NSString *{ return @"支持多画质切换、图集网格多选、实况 LivePhoto 与批量队列"; }
+                                   tap:^(UIViewController *host) {
+                                       [host dismissViewControllerAnimated:YES completion:^{
+                                           dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                                               [DAIMediaSaver presentForCurrentVideo];
+                                           });
+                                       }];
+                                   }]];
+
+    [items addObject:[self makeItemTab:1 id:@"work_inspector" title:@"作品详细数据"
+                              keywords:@"作品 数据 播放量 点赞 链接 原画 详情"
+                                  icon:@"chart.bar.doc.horizontal.fill" tint:[DAITheme amberAccent]
+                              subtitle:^NSString *{ return @"查看播放/点赞/属地/CDN 参数并一键下载原画"; }
+                                   tap:^(UIViewController *host) {
+                                       [host dismissViewControllerAnimated:YES completion:^{
+                                           dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                                               [DAIWorkInspector presentForCurrentVideo];
+                                           });
+                                       }];
+                                   }]];
+
+    [items addObject:[self makeItemTab:1 id:@"music_recog" title:@"一键识曲"
+                              keywords:@"识曲 音乐 BGM Shazam 歌名"
+                                  icon:@"music.note" tint:[UIColor colorWithRed:0.98 green:0.45 blue:0.65 alpha:1.0]
+                              subtitle:^NSString *{ return @"Shazam 声纹识曲 · 一键跳转音乐平台"; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[[DAIMusicConfigViewController alloc] init] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeSwitchTab:1 id:@"direct_save" title:@"抖音原生保存按钮自动转无水印"
+                                keywords:@"无水印 直存 原生 下载 拦截 保存本地"
+                                    icon:@"tray.and.arrow.down.fill" tint:[DAITheme emeraldAccent]
+                                subtitle:^NSString *{ return @"拦截抖音自带「保存本地」按钮直接唤出无水印保存卡片"; }
+                                  getter:^BOOL{ return [DAIConfig shared].directSaveNoWatermarkEnabled; }
+                                  setter:^(BOOL on) { [DAIConfig shared].directSaveNoWatermarkEnabled = on; }]];
+
+    [items addObject:[self makeSwitchTab:1 id:@"comment_media_save" title:@"评论区图片 / 表情包无水印保存"
+                                keywords:@"评论 图片 表情包 动图 GIF 无水印 长按 保存"
+                                    icon:@"photo.on.rectangle.angled" tint:[DAITheme amberAccent]
+                                subtitle:^NSString *{ return @"长按评论区图片或动图表情包，弹出无水印原图保存菜单"; }
+                                  getter:^BOOL{ return [DAIConfig shared].commentMediaSaveEnabled; }
+                                  setter:^(BOOL on) { [DAIConfig shared].commentMediaSaveEnabled = on; }]];
+
+    [items addObject:[self makeItemTab:1 id:@"parser_api" title:@"作品解析接口配置"
+                              keywords:@"TikHub 解析 播放量 API Key 接口"
+                                  icon:@"link.circle.fill" tint:[DAITheme amberAccent]
+                              subtitle:^NSString *{
+                                  BOOL hasKey = ([DAIConfig shared].workParserApiKey.length > 0);
+                                  BOOL hasEp = ([DAIConfig shared].workParserEndpoint.length > 0);
+                                  if (!hasEp && hasKey) return @"TikHub Key 已安全存入 Keychain";
+                                  if (hasEp) return hasKey ? @"自定义接口（含 Key）" : @"自定义接口已配置";
+                                  return @"配置 TikHub Key 查询任意视频真实播放量";
+                              }
+                                   tap:^(UIViewController *host) {
+                                       UIAlertController *al = [UIAlertController alertControllerWithTitle:@"解析接口配置（Keychain 安全存储）"
+                                                                                                   message:@"填入 TikHub API Key 即可查询播放量；密钥自动存入系统 Keychain。"
+                                                                                            preferredStyle:UIAlertControllerStyleAlert];
+                                       [al addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+                                           tf.placeholder = @"TikHub API Key";
+                                           tf.text = [DAIConfig shared].workParserApiKey;
+                                       }];
+                                       [al addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+                                           tf.placeholder = @"自定义 HTTPS 接口 URL（选填）";
+                                           tf.text = [DAIConfig shared].workParserEndpoint;
+                                       }];
+                                       [al addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+                                           [DAIConfig shared].workParserApiKey = al.textFields[0].text ?: @"";
+                                           [DAIConfig shared].workParserEndpoint = al.textFields[1].text ?: @"";
+                                           [((DAIHubRootViewController *)host).tableView reloadData];
+                                       }]];
+                                       [al addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+                                       [host presentViewController:al animated:YES completion:nil];
+                                   }]];
+
+    // ================= Tab 2: 社交与消息 =================
+    [items addObject:[self makeItemTab:2 id:@"recall_guard" title:@"消息防撤回与 SQLite 归档"
+                              keywords:@"防撤回 撤回 私信 归档 搜索 SQLite 聊天"
+                                  icon:@"lock.shield.fill" tint:[DAITheme amberAccent]
+                              subtitle:^NSString *{ return [DAIRecallGuard summaryTextForCurrentConfig]; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[[DAIRecallSettingsViewController alloc] init] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:2 id:@"privacy_comment" title:@"私信隐私与评论增强"
+                              keywords:@"已读 正在输入 隐私 评论 复制 去@ 屏蔽更新"
+                                  icon:@"eye.slash.fill" tint:[UIColor systemIndigoColor]
+                              subtitle:^NSString *{
+                                  DAIConfig *c = [DAIConfig shared];
+                                  return [NSString stringWithFormat:@"屏蔽已读:%@ · 隐藏输入:%@ · 评论去@:%@",
+                                          c.privacyBlockReadReceipt ? @"开" : @"关",
+                                          c.privacyHideTypingStatus ? @"开" : @"关",
+                                          c.commentCopyStripAt ? @"开" : @"关"];
+                              }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[[DAIPrivacyCommentSettingsVC alloc] init] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:2 id:@"joker_profile" title:@"伪装主页（右上角一键克隆）"
+                              keywords:@"伪装 克隆 主页 昵称 头像 背景图 简介 模拟"
+                                  icon:@"person.2.crop.square.stack.fill" tint:[UIColor colorWithRed:0.65 green:0.55 blue:0.98 alpha:1.0]
+                              subtitle:^NSString *{
+                                  NSString *s = [DAIJokerProfile activeTargetSummary];
+                                  if (s) return [NSString stringWithFormat:@"生效中：%@", s];
+                                  return [DAIConfig shared].jokerShowCloneButton ? @"他人主页右上角一键克隆已开启（可关闭）" : @"自定义本人资料 / 一键克隆按钮已隐藏";
+                              }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[[DAIJokerSettingsViewController alloc] init] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:2 id:@"custom_stats" title:@"主页数据自定义"
+                              keywords:@"获赞 关注 粉丝 粉丝团 灯牌 主页数据"
+                                  icon:@"person.text.rectangle.fill" tint:[DAITheme amberAccent]
+                              subtitle:^NSString *{ return [DAIGlassTheme customProfileStatsSummaryText]; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[DAIGlassTheme createCustomProfileStatsViewController] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:2 id:@"live_gift" title:@"本地刷礼"
+                              keywords:@"直播 礼物 钻石 刷礼 财富等级"
+                                  icon:@"gift.fill" tint:[DAITheme amberAccent]
+                              subtitle:^NSString *{ return [DAILiveLocalGift summaryTextForCurrentConfig]; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[DAILiveLocalGift createSettingsViewController] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:2 id:@"confirm_guard" title:@"防误触与直播人数"
+                              keywords:@"防误触 确认 点赞 关注 收藏 直播人数"
+                                  icon:@"hand.raised.circle.fill" tint:[DAITheme emeraldAccent]
+                              subtitle:^NSString *{ return [DAIConfirmGuard summaryTextForCurrentConfig]; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[DAIConfirmGuard createSettingsViewController] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:2 id:@"auto_spark" title:@"自动续火花"
+                              keywords:@"火花 续火花 定时 发送 私信"
+                                  icon:@"flame.fill" tint:[DAITheme coralDanger]
+                              subtitle:^NSString *{ return [DAIAutoSpark summaryTextForCurrentConfig]; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[DAIAutoSpark createSettingsViewController] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:2 id:@"follow_cleaner" title:@"关注清理"
+                              keywords:@"取关 清理 关注 停更 批量"
+                                  icon:@"person.crop.circle.badge.minus" tint:[DAITheme coralDanger]
+                              subtitle:^NSString *{
+                                  DAIConfig *c = [DAIConfig shared];
+                                  return [NSString stringWithFormat:@"停更 %ld 天 · %@ · 安全批量取关", (long)c.cleanerInactiveDays, c.cleanerExcludeMutualAndClose ? @"排除互关密友" : @"全量扫描"];
+                              }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[[DAICleanerConfigViewController alloc] init] animated:YES];
+                                   }]];
+
+    // ================= Tab 3: 工具与关于 =================
+    [items addObject:[self makeItemTab:3 id:@"ai_hub" title:@"AI 视频助手（Keychain 加密）"
+                              keywords:@"AI Gemini GPT DeepSeek 总结 笔记 模型 API Key"
+                                  icon:@"sparkles" tint:[DAITheme amberAccent]
+                              subtitle:^NSString *{
+                                  DAIConfig *c = [DAIConfig shared];
+                                  return [NSString stringWithFormat:@"当前模型：%@ · 密钥安全存 Keychain", [c modelForProvider:c.singleProvider]];
+                              }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[[DAIAIHubSettingsViewController alloc] init] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:3 id:@"config_backup" title:@"配置导入与导出备份（JSON）"
+                              keywords:@"备份 导出 导入 JSON 剪贴板 文件 迁移"
+                                  icon:@"externaldrive.badge.checkmark" tint:[DAITheme emeraldAccent]
+                              subtitle:^NSString *{ return @"剪贴板 / 文件一键备份与恢复全部开关（自动脱敏不含密钥）"; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[[DAIConfigBackupViewController alloc] init] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:3 id:@"cache_clean" title:@"自动清理缓存"
+                              keywords:@"缓存 清理 空间 瘦身 磁盘"
+                                  icon:@"trash.circle.fill" tint:[DAITheme amberAccent]
+                              subtitle:^NSString *{ return [DAICacheCleaner summaryTextForCurrentConfig]; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[DAICacheCleaner createSettingsViewController] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:3 id:@"author_follow" title:@"官方 TG 频道与作者主页"
+                              keywords:@"关注 作者 TOPgghY TG Telegram 频道 留言 反馈"
+                                  icon:@"paperplane.circle.fill" tint:[DAITheme emeraldAccent]
+                              subtitle:^NSString *{
+                                  return [NSString stringWithFormat:@"作者 @%@（已解锁）· 加入 TG 频道留言与更新", kDAIAuthorDouyinHandle];
+                              }
+                                   tap:^(UIViewController *host) {
+                                       UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"官方频道与作者主页"
+                                                                                                      message:[NSString stringWithFormat:@"抖音号：@%@\nTG 频道：%@", kDAIAuthorDouyinHandle, kDAITelegramChannelURL]
+                                                                                               preferredStyle:UIAlertControllerStyleActionSheet];
+                                       [sheet addAction:[UIAlertAction actionWithTitle:@"📣 打开 TG 反馈与更新频道" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+                                           [UIPasteboard generalPasteboard].string = kDAITelegramChannelURL;
+                                           NSURL *u = [NSURL URLWithString:kDAITelegramChannelURL];
+                                           if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+                                       }]];
+                                       [sheet addAction:[UIAlertAction actionWithTitle:@"👤 前往作者 @TOPgghY 抖音主页" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+                                           [DAIAuthorGate openAuthorProfileInDouyinFromViewController:host];
+                                       }]];
+                                       [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+                                       sheet.popoverPresentationController.sourceView = host.view;
+                                       [host presentViewController:sheet animated:YES completion:nil];
+                                   }]];
+
+    [items addObject:[self makeItemTab:3 id:@"run_log" title:@"运行日志与 41.6.0 命中探测（可复制）"
+                              keywords:@"日志 诊断 报错 Hook 命中 41.6.0 复制 排查"
+                                  icon:@"doc.on.clipboard.fill" tint:[DAITheme emeraldAccent]
+                              subtitle:^NSString *{ return @"含隐私/更新/原生保存/直播/底栏真机命中结果与专项类探测"; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[[DAICopyableRunLogViewController alloc] init] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:3 id:@"runtime_probe" title:@"抖音运行时探测"
+                              keywords:@"探测 运行时 控制器 41.6.0 直播"
+                                  icon:@"stethoscope" tint:[DAITheme emeraldAccent]
+                              subtitle:^NSString *{ return @"扫描当前界面控制器与抖音运行时类"; }
+                                   tap:^(UIViewController *host) {
+                                       [DAIDiagnosticLog recordEvent:@"打开抖音运行时探测"];
+                                       [host dismissViewControllerAnimated:YES completion:^{
+                                           dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                                               UIWindow *win = [DAIVideoExtractor activeKeyWindow];
+                                               if (!win) return;
+                                               NSString *diag = [DAIVideoExtractor dumpRuntimeDiagnostics];
+                                               DAIFloatingCard *card = [DAIFloatingCard showInWindow:win];
+                                               [card showPlainText:diag title:@"抖音运行时探测"];
+                                           });
+                                       }];
+                                   }]];
+
+    [items addObject:[self makeItemTab:3 id:@"usage_guide" title:@"使用说明"
+                              keywords:@"帮助 说明 教程 怎么用"
+                                  icon:@"book.fill" tint:[DAITheme amberAccent]
+                              subtitle:^NSString *{ return @"手势入口、悬浮球与真机常见问题"; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[[DAIUsageGuideViewController alloc] init] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:3 id:@"changelog" title:@"更新日志与检查更新"
+                              keywords:@"更新 版本 日志"
+                                  icon:@"clock.arrow.circlepath" tint:[DAITheme emeraldAccent]
+                              subtitle:^NSString *{ return [NSString stringWithFormat:@"当前版本 v%@", [DAIConfig pluginVersion]]; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[[DAIChangelogViewController alloc] init] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:3 id:@"about" title:@"关于与声明"
+                              keywords:@"关于 声明 开源 重置"
+                                  icon:@"info.circle.fill" tint:[DAITheme amberAccent]
+                              subtitle:^NSString *{ return [NSString stringWithFormat:@"v%@ · 零越狱依赖 .dylib 构建", [DAIConfig pluginVersion]]; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[[DAIAboutViewController alloc] init] animated:YES];
+                                   }]];
+
+    self.allItems = [items copy];
+    self.filteredItems = @[];
+}
+
+- (void)setupSearchAndTable {
+    self.searchBar = [[UISearchBar alloc] initWithFrame:CGRectZero];
+    self.searchBar.translatesAutoresizingMaskIntoConstraints = NO;
+    self.searchBar.delegate = self;
+    self.searchBar.placeholder = @"搜索全部功能（如：无水印 / 玻璃 / 清屏 / 防撤回 / 伪装）";
+    self.searchBar.searchBarStyle = UISearchBarStyleMinimal;
+    self.searchBar.tintColor = [DAITheme amberAccent];
+    self.searchBar.barStyle = UIBarStyleBlack;
+    [self.view addSubview:self.searchBar];
+
+    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+    self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.tableView.delegate = self;
+    self.tableView.dataSource = self;
+    self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    self.tableView.contentInset = UIEdgeInsetsMake(0, 0, 88.0, 0);
+    self.tableView.scrollIndicatorInsets = UIEdgeInsetsMake(0, 0, 88.0, 0);
+    [DAITheme applyAmberStyleToTableView:self.tableView];
+    [self.view addSubview:self.tableView];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [self.searchBar.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:2.0],
+        [self.searchBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:8.0],
+        [self.searchBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-8.0],
+        [self.searchBar.heightAnchor constraintEqualToConstant:46.0],
+
+        [self.tableView.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor constant:2.0],
+        [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
+    ]];
+}
+
+- (void)setupLiquidGlassTabBar {
+    UIVisualEffectView *bar = [DAIGlassTheme makeGlassEffectViewWithCornerRadius:28.0 style:[DAIConfig shared].glassMaterialStyle];
+    bar.translatesAutoresizingMaskIntoConstraints = NO;
+    bar.layer.shadowColor = [UIColor blackColor].CGColor;
+    bar.layer.shadowOpacity = 0.35f;
+    bar.layer.shadowRadius = 14.0;
+    bar.layer.shadowOffset = CGSizeMake(0, 6);
+    [self.view addSubview:bar];
+    self.floatingTabBar = bar;
+
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisHorizontal;
+    stack.distribution = UIStackViewDistributionFillEqually;
+    stack.alignment = UIStackViewAlignmentFill;
+    [bar.contentView addSubview:stack];
+
+    NSArray<NSDictionary *> *tabMeta = @[
+        @{@"title": @"播放外观", @"icon": @"play.rectangle.fill"},
+        @{@"title": @"媒体下载", @"icon": @"arrow.down.circle.fill"},
+        @{@"title": @"社交互动", @"icon": @"bubble.left.and.bubble.right.fill"},
+        @{@"title": @"工具关于", @"icon": @"wrench.and.screwdriver.fill"}
+    ];
+
+    NSMutableArray<UIButton *> *btns = [NSMutableArray array];
+    for (NSInteger i = 0; i < (NSInteger)tabMeta.count; i++) {
+        NSDictionary *m = tabMeta[(NSUInteger)i];
+        UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
+        btn.tag = i;
+        btn.layer.cornerRadius = 20.0;
+        btn.clipsToBounds = YES;
+        [btn addTarget:self action:@selector(tabButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
+
+        UIImageView *iv = [[UIImageView alloc] init];
+        iv.translatesAutoresizingMaskIntoConstraints = NO;
+        iv.tag = 101;
+        iv.contentMode = UIViewContentModeScaleAspectFit;
+        iv.image = [DAITheme amberSymbol:m[@"icon"] tint:[DAITheme secondaryText]];
+        iv.userInteractionEnabled = NO;
+        [btn addSubview:iv];
+
+        UILabel *lbl = [[UILabel alloc] init];
+        lbl.translatesAutoresizingMaskIntoConstraints = NO;
+        lbl.tag = 102;
+        lbl.text = m[@"title"];
+        lbl.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightSemibold];
+        lbl.textColor = [DAITheme secondaryText];
+        lbl.textAlignment = NSTextAlignmentCenter;
+        lbl.userInteractionEnabled = NO;
+        [btn addSubview:lbl];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [iv.centerXAnchor constraintEqualToAnchor:btn.centerXAnchor],
+            [iv.topAnchor constraintEqualToAnchor:btn.topAnchor constant:8.0],
+            [iv.widthAnchor constraintEqualToConstant:21.0],
+            [iv.heightAnchor constraintEqualToConstant:21.0],
+            [lbl.topAnchor constraintEqualToAnchor:iv.bottomAnchor constant:3.0],
+            [lbl.leadingAnchor constraintEqualToAnchor:btn.leadingAnchor constant:2.0],
+            [lbl.trailingAnchor constraintEqualToAnchor:btn.trailingAnchor constant:-2.0]
+        ]];
+
+        [stack addArrangedSubview:btn];
+        [btns addObject:btn];
+    }
+    self.tabButtons = [btns copy];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [bar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16.0],
+        [bar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16.0],
+        [bar.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-8.0],
+        [bar.heightAnchor constraintEqualToConstant:58.0],
+
+        [stack.leadingAnchor constraintEqualToAnchor:bar.contentView.leadingAnchor constant:6.0],
+        [stack.trailingAnchor constraintEqualToAnchor:bar.contentView.trailingAnchor constant:-6.0],
+        [stack.topAnchor constraintEqualToAnchor:bar.contentView.topAnchor constant:4.0],
+        [stack.bottomAnchor constraintEqualToAnchor:bar.contentView.bottomAnchor constant:-4.0]
+    ]];
+}
+
+- (void)tabButtonTapped:(UIButton *)sender {
+    UISelectionFeedbackGenerator *gen = [[UISelectionFeedbackGenerator alloc] init];
+    [gen selectionChanged];
+    if (self.isSearching) {
+        self.searchBar.text = @"";
+        self.isSearching = NO;
+        [self.searchBar resignFirstResponder];
+    }
+    [self selectTabIndex:sender.tag animated:YES];
+}
+
+- (void)selectTabIndex:(NSInteger)idx animated:(BOOL)animated {
+    self.selectedTabIndex = MAX(0, MIN(3, idx));
+    NSArray<NSString *> *icons = @[
+        @"play.rectangle.fill",
+        @"arrow.down.circle.fill",
+        @"bubble.left.and.bubble.right.fill",
+        @"wrench.and.screwdriver.fill"
+    ];
+    for (NSInteger i = 0; i < (NSInteger)self.tabButtons.count; i++) {
+        UIButton *btn = self.tabButtons[(NSUInteger)i];
+        BOOL active = (i == self.selectedTabIndex);
+        UIImageView *iv = (UIImageView *)[btn viewWithTag:101];
+        UILabel *lbl = (UILabel *)[btn viewWithTag:102];
+        UIColor *tint = active ? [DAITheme amberAccent] : [DAITheme secondaryText];
+        iv.image = [DAITheme amberSymbol:icons[(NSUInteger)i] tint:tint];
+        lbl.textColor = active ? [DAITheme amberLightText] : [DAITheme secondaryText];
+        btn.backgroundColor = active ? [[DAITheme amberAccent] colorWithAlphaComponent:0.18] : [UIColor clearColor];
+    }
+    [self.tableView reloadData];
+    if (animated && [self.tableView numberOfRowsInSection:0] > 0) {
+        [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]
+                              atScrollPosition:UITableViewScrollPositionTop
+                                      animated:NO];
+    }
+}
+
+#pragma mark - Author Follow Hard Lock Gate (需真机检测到关注 @TOPgghY 才可解锁进入)
+
+- (void)showAuthorFollowGateOverlay {
+    if (self.authorGateOverlay) return;
+    UIView *backdrop = [[UIView alloc] initWithFrame:self.view.bounds];
+    backdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    backdrop.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.72];
+    [self.view addSubview:backdrop];
+    self.authorGateOverlay = backdrop;
+
+    UIVisualEffectView *card = [DAIGlassTheme makeGlassEffectViewWithCornerRadius:24.0 style:0];
+    card.translatesAutoresizingMaskIntoConstraints = NO;
+    [backdrop addSubview:card];
+
+    UILabel *titleLbl = [[UILabel alloc] init];
+    titleLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    titleLbl.text = @"关注作者抖音 · 解锁插件";
+    titleLbl.font = [UIFont systemFontOfSize:19.0 weight:UIFontWeightBold];
+    titleLbl.textColor = [UIColor whiteColor];
+    titleLbl.textAlignment = NSTextAlignmentCenter;
+    [card.contentView addSubview:titleLbl];
+
+    UILabel *msgLbl = [[UILabel alloc] init];
+    msgLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    msgLbl.numberOfLines = 0;
+    msgLbl.textAlignment = NSTextAlignmentCenter;
+    msgLbl.font = [UIFont systemFontOfSize:13.6];
+    msgLbl.textColor = [UIColor colorWithWhite:0.92 alpha:0.92];
+    msgLbl.text = [NSString stringWithFormat:@"欢迎使用「%@ v%@」\n\n请先关注作者抖音（@%@），点关注后将自动实时检测并永久解锁全部功能；未关注无法进入插件。\n（若之前已关注，点击下方按钮打开一次作者主页即可自动识别解锁）",
+                   [DAIConfig pluginDisplayName], [DAIConfig pluginVersion], kDAIAuthorDouyinHandle];
+    [card.contentView addSubview:msgLbl];
+
+    UIButton *followBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    followBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    followBtn.backgroundColor = [DAITheme amberAccent];
+    followBtn.layer.cornerRadius = 13.0;
+    [followBtn setTitle:[NSString stringWithFormat:@"前往 @%@ 主页关注", kDAIAuthorDouyinHandle] forState:UIControlStateNormal];
+    [followBtn setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
+    followBtn.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightBold];
+    [followBtn addTarget:self action:@selector(authorGateGoFollow) forControlEvents:UIControlEventTouchUpInside];
+    [card.contentView addSubview:followBtn];
+
+    UIButton *confirmBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    confirmBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    confirmBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.14];
+    confirmBtn.layer.cornerRadius = 13.0;
+    [confirmBtn setTitle:@"我已关注 · 检测解锁" forState:UIControlStateNormal];
+    [confirmBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    confirmBtn.titleLabel.font = [UIFont systemFontOfSize:14.5 weight:UIFontWeightSemibold];
+    [confirmBtn addTarget:self action:@selector(authorGateConfirm) forControlEvents:UIControlEventTouchUpInside];
+    [card.contentView addSubview:confirmBtn];
+
+    UIButton *exitBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    exitBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [exitBtn setTitle:@"暂不解锁 · 关闭面板" forState:UIControlStateNormal];
+    [exitBtn setTitleColor:[DAITheme secondaryText] forState:UIControlStateNormal];
+    exitBtn.titleLabel.font = [UIFont systemFontOfSize:13.5];
+    [exitBtn addTarget:self action:@selector(closeHub) forControlEvents:UIControlEventTouchUpInside];
+    [card.contentView addSubview:exitBtn];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [card.centerYAnchor constraintEqualToAnchor:backdrop.centerYAnchor],
+        [card.leadingAnchor constraintEqualToAnchor:backdrop.leadingAnchor constant:24.0],
+        [card.trailingAnchor constraintEqualToAnchor:backdrop.trailingAnchor constant:-24.0],
+
+        [titleLbl.topAnchor constraintEqualToAnchor:card.contentView.topAnchor constant:24.0],
+        [titleLbl.leadingAnchor constraintEqualToAnchor:card.contentView.leadingAnchor constant:16.0],
+        [titleLbl.trailingAnchor constraintEqualToAnchor:card.contentView.trailingAnchor constant:-16.0],
+
+        [msgLbl.topAnchor constraintEqualToAnchor:titleLbl.bottomAnchor constant:12.0],
+        [msgLbl.leadingAnchor constraintEqualToAnchor:card.contentView.leadingAnchor constant:18.0],
+        [msgLbl.trailingAnchor constraintEqualToAnchor:card.contentView.trailingAnchor constant:-18.0],
+
+        [followBtn.topAnchor constraintEqualToAnchor:msgLbl.bottomAnchor constant:20.0],
+        [followBtn.leadingAnchor constraintEqualToAnchor:card.contentView.leadingAnchor constant:18.0],
+        [followBtn.trailingAnchor constraintEqualToAnchor:card.contentView.trailingAnchor constant:-18.0],
+        [followBtn.heightAnchor constraintEqualToConstant:44.0],
+
+        [confirmBtn.topAnchor constraintEqualToAnchor:followBtn.bottomAnchor constant:10.0],
+        [confirmBtn.leadingAnchor constraintEqualToAnchor:card.contentView.leadingAnchor constant:18.0],
+        [confirmBtn.trailingAnchor constraintEqualToAnchor:card.contentView.trailingAnchor constant:-18.0],
+        [confirmBtn.heightAnchor constraintEqualToConstant:42.0],
+
+        [exitBtn.topAnchor constraintEqualToAnchor:confirmBtn.bottomAnchor constant:8.0],
+        [exitBtn.centerXAnchor constraintEqualToAnchor:card.contentView.centerXAnchor],
+        [exitBtn.heightAnchor constraintEqualToConstant:32.0],
+        [exitBtn.bottomAnchor constraintEqualToAnchor:card.contentView.bottomAnchor constant:-16.0]
+    ]];
+}
+
+- (void)authorGateGoFollow {
+    [DAIAuthorGate openAuthorProfileInDouyinFromViewController:self];
+}
+
+- (void)authorGateConfirm {
+    if ([DAIAuthorGate recheckLocalFollowState]) {
+        [self handleAuthorDidUnlock];
+    } else {
+        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"尚未检测到关注状态"
+                                                                    message:[NSString stringWithFormat:@"请先点击「前往 @%@ 主页关注」，打开作者主页并点关注后，插件将自动检测并解锁。\n（若之前已经关注，点一次前往作者主页刷新状态即可自动解锁）", kDAIAuthorDouyinHandle]
+                                                             preferredStyle:UIAlertControllerStyleAlert];
+        [al addAction:[UIAlertAction actionWithTitle:@"去关注作者" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            [DAIAuthorGate openAuthorProfileInDouyinFromViewController:self];
+        }]];
+        [al addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:al animated:YES completion:nil];
+    }
+}
+
+#pragma mark - Search Bar Delegate
+
+- (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText {
+    NSString *q = [searchText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].lowercaseString;
+    if (q.length == 0) {
+        self.isSearching = NO;
+        self.filteredItems = @[];
+    } else {
+        self.isSearching = YES;
+        NSMutableArray<DAIHubItemSpec *> *res = [NSMutableArray array];
+        for (DAIHubItemSpec *item in self.allItems) {
+            NSString *sub = item.subtitleProvider ? (item.subtitleProvider() ?: @"") : @"";
+            if ([item.title.lowercaseString containsString:q] ||
+                [item.keywords.lowercaseString containsString:q] ||
+                [sub.lowercaseString containsString:q]) {
+                [res addObject:item];
+            }
+        }
+        self.filteredItems = [res copy];
+    }
+    [self.tableView reloadData];
+}
+
+- (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar {
+    [searchBar resignFirstResponder];
+}
+
+- (NSArray<DAIHubItemSpec *> *)currentDisplayItems {
+    if (self.isSearching) return self.filteredItems;
+    NSMutableArray<DAIHubItemSpec *> *list = [NSMutableArray array];
+    for (DAIHubItemSpec *item in self.allItems) {
+        if (item.tabIndex == self.selectedTabIndex) [list addObject:item];
+    }
+    return list;
+}
+
+#pragma mark - UITableViewDataSource & Delegate
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 1; }
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    if (self.isSearching) {
+        return [NSString stringWithFormat:@"全局搜索结果（命中 %lu 项）", (unsigned long)self.filteredItems.count];
+    }
+    NSArray<NSString *> *headers = @[
+        @"播放体验与液态视觉",
+        @"无水印下载与媒体解析",
+        @"私信防护与社交互动",
+        @"实用工具、诊断与关于"
+    ];
+    return headers[(NSUInteger)MAX(0, MIN(3, self.selectedTabIndex))];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)[self currentDisplayItems].count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSArray<DAIHubItemSpec *> *items = [self currentDisplayItems];
+    DAIHubItemSpec *spec = items[(NSUInteger)indexPath.row];
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    cell.textLabel.text = spec.title;
+    cell.textLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
+    cell.textLabel.textColor = [DAITheme primaryText];
+    cell.detailTextLabel.text = spec.subtitleProvider ? spec.subtitleProvider() : @"";
+    cell.detailTextLabel.textColor = [DAITheme secondaryText];
+    cell.detailTextLabel.numberOfLines = 2;
+    cell.imageView.image = DAISymbolImage(spec.iconName, spec.iconTint);
+    if (spec.switchGetter && spec.switchSetter) {
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        UISwitch *sw = [DAITheme amberSwitchOn:spec.switchGetter() target:self action:@selector(hubSwitchChanged:)];
+        sw.tag = indexPath.row;
+        cell.accessoryView = sw;
+    } else {
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    }
+    return cell;
+}
+
+- (void)hubSwitchChanged:(UISwitch *)sw {
+    NSArray<DAIHubItemSpec *> *items = [self currentDisplayItems];
+    if (sw.tag >= 0 && sw.tag < (NSInteger)items.count) {
+        DAIHubItemSpec *spec = items[(NSUInteger)sw.tag];
+        if (spec.switchSetter) spec.switchSetter(sw.on);
+    }
+}
+
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    [DAITheme styleCell:cell];
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    NSArray<DAIHubItemSpec *> *items = [self currentDisplayItems];
+    if (indexPath.row >= (NSInteger)items.count) return;
+    DAIHubItemSpec *spec = items[(NSUInteger)indexPath.row];
+    if (spec.tapAction) {
+        [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"打开功能：%@", spec.title]];
+        spec.tapAction(self);
+    }
+}
+
+@end
+
 #pragma mark - 9. Clean Root Settings Controller (虎渐渐抖音助手)
 
 @implementation DAISettingsController
@@ -1786,13 +2846,17 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
 + (void)presentFromTopViewController {
     UIViewController *top = [DAIVideoExtractor topMostViewController];
     if (!top) return;
-    if ([top isKindOfClass:[DAISettingsController class]] ||
-        ([top isKindOfClass:[UINavigationController class]] && [((UINavigationController *)top).viewControllers.firstObject isKindOfClass:[DAISettingsController class]])) {
+    if ([top isKindOfClass:[DAIHubRootViewController class]] ||
+        [top isKindOfClass:[DAISettingsController class]] ||
+        ([top isKindOfClass:[UINavigationController class]] &&
+         ([((UINavigationController *)top).viewControllers.firstObject isKindOfClass:[DAIHubRootViewController class]] ||
+          [((UINavigationController *)top).viewControllers.firstObject isKindOfClass:[DAISettingsController class]]))) {
         return;
     }
-    DAISettingsController *vc = [[DAISettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
-    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    DAIHubRootViewController *hub = [[DAIHubRootViewController alloc] init];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:hub];
+    nav.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    [DAITheme applyLiquidGlassBackdropToNavigationController:nav];
     [top presentViewController:nav animated:YES completion:nil];
 }
 
@@ -1802,13 +2866,18 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
     DAIHistoryViewController *vc = [[DAIHistoryViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
     vc.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"关闭" style:UIBarButtonItemStyleDone target:vc action:@selector(dai_dismissModal)];
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
-    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    nav.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    [DAITheme applyLiquidGlassBackdropToNavigationController:nav];
     [top presentViewController:nav animated:YES completion:nil];
 }
 
 + (void)presentModuleWithKey:(NSString *)moduleKey {
     UIViewController *top = [DAIVideoExtractor topMostViewController];
     if (!top) return;
+    if (![DAIAuthorGate isUnlocked]) {
+        [DAIAuthorGate presentLockAlertFromViewController:top];
+        return;
+    }
     UIViewController *vc = nil;
     if ([moduleKey isEqualToString:@"live"]) {
         vc = [DAILiveLocalGift createSettingsViewController];
@@ -1845,7 +2914,8 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
     }
     vc.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"关闭" style:UIBarButtonItemStyleDone target:vc action:@selector(dai_dismissQuickModal)];
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
-    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    nav.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    [DAITheme applyLiquidGlassBackdropToNavigationController:nav];
     [top presentViewController:nav animated:YES completion:nil];
 }
 
@@ -1924,7 +2994,7 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 0) return @"开启后在屏幕边缘显示小熊快捷悬浮球，轻点一键呼出全部核心功能，长按弹出液态玻璃视频倍速菜单。";
     if (section == 1) return @"刷视频时长按画面也可呼出快捷卡片；也可以从抖音「设置」或小熊悬浮球进入本面板。";
-    return @"有 Bug 反馈或功能建议，欢迎关注 TG 频道 https://t.me/HJJHleper（点「关于与声明」可一键跳转或复制）。";
+    return [NSString stringWithFormat:@"留言反馈与版本更新通知请加入官方 TG 频道 %@。", kDAITelegramChannelURL];
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -2189,7 +3259,7 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
                 if (!win) return;
                 NSString *diag = [DAIVideoExtractor dumpRuntimeDiagnostics];
                 DAIFloatingCard *card = [DAIFloatingCard showInWindow:win];
-                [card showPlainText:diag title:@"抖音 40.6.0 运行时探测"];
+                [card showPlainText:diag title:@"抖音 41.6.0 运行时探测"];
             });
         }];
     }

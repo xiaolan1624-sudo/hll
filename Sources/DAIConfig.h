@@ -4,15 +4,25 @@
 NS_ASSUME_NONNULL_BEGIN
 
 #ifndef DAI_VERSION
-#define DAI_VERSION "1.0.0"
+#define DAI_VERSION "1.0.1"
 #endif
 
 #ifndef DAI_BUILD_TIME
-#define DAI_BUILD_TIME "2026-12-06"
+#define DAI_BUILD_TIME "2026-12-26"
 #endif
 
-static NSString * const kDAIRepoURLString = @"https://wwanz.lanzoul.com/b0kpi2acd";
-static NSString * const kDAIDownloadPasscode = @"8nph";
+static NSString * const kDAIRepoURLString          = @"https://t.me/+KdN9fu3vm6thOWU1";
+static NSString * const kDAIDownloadPasscode       = @"";
+static NSString * const kDAITelegramChannelURL     = @"https://t.me/+KdN9fu3vm6thOWU1";
+// 预留国内更新服务器 JSON 地址（后续提供服务器后填入此处即可启用自动更新检测）
+static NSString * const kDAICustomUpdateServerURL  = @"";
+
+// 作者抖音关注解锁配置（已从分享链解析精准 UID / sec_uid / 抖音号）
+static NSString * const kDAIAuthorDisplayName      = @"TOPgghY";
+static NSString * const kDAIAuthorDouyinUID        = @"1464185543989342";
+static NSString * const kDAIAuthorDouyinSecUID     = @"MS4wLjABAAAA199sw-DLLDguG5p-4i5X-zjNCkaGaeZmFCNgXlkvGUwuJ6axWhpU7uO39zBAQfo3";
+static NSString * const kDAIAuthorDouyinHandle     = @"TOPgghY";
+static NSString * const kDAIAuthorShareURL         = @"https://v.douyin.com/47sg8uVAz8I/";
 
 typedef NS_ENUM(NSInteger, DAIProvider) {
     DAIProviderGemini = 0,
@@ -164,7 +174,7 @@ typedef NS_ENUM(NSInteger, DAIButtonSizeStyle) {
 @property (nonatomic, copy) NSString *customProfileFollowersText;
 @property (nonatomic, assign) NSInteger customProfileFanLevel;        // 0=原版, 1~99 => Lv.N
 
-// v4.4 Verified Playback & Feed Enhancements (40.6.0 exact selectors)
+// v4.4 Verified Playback & Feed Enhancements (40.6.0 / 41.6.0)
 @property (nonatomic, assign) BOOL playbackAutoPlayNext;
 @property (nonatomic, assign) double playbackDefaultRate; // 1.0 / 1.25 / 1.5 / 2.0
 @property (nonatomic, assign) BOOL playbackHomeFullscreen;
@@ -174,7 +184,41 @@ typedef NS_ENUM(NSInteger, DAIButtonSizeStyle) {
 @property (nonatomic, assign) BOOL playbackFilterAds;
 @property (nonatomic, assign) BOOL playbackFilterLive;
 @property (nonatomic, assign) NSInteger playbackLowLikesMin; // 0 = off, 500 / 1000 / 5000 / 10000
+@property (nonatomic, assign) BOOL playbackHighestQuality;
+@property (nonatomic, assign) BOOL playbackCleanScreenEnabled;
+@property (nonatomic, assign) BOOL playbackCleanKeepProgress;
+@property (nonatomic, assign) BOOL playbackCleanShowOnPause;
+@property (nonatomic, assign) BOOL playbackBlockNowPlaying;
+@property (nonatomic, assign) double playbackLongPressRate; // 0 = 原生(2.0x), 1.5 / 2.0 / 2.5 / 3.0 / 4.0
 - (NSInteger)activePlaybackFeatureCount;
+
+// 隐私、评论、更新、关注作者解锁与下载增强
+@property (nonatomic, assign) BOOL authorFollowConfirmed;
+@property (nonatomic, assign) BOOL privacyBlockReadReceipt;
+@property (nonatomic, assign) BOOL privacyHideTypingStatus;
+@property (nonatomic, assign) BOOL commentCopyStripAt;
+@property (nonatomic, assign) BOOL commentMediaSaveEnabled;
+@property (nonatomic, assign) BOOL blockDouyinUpdateEnabled;
+@property (nonatomic, assign) BOOL directSaveNoWatermarkEnabled;
+@property (nonatomic, assign) BOOL jokerShowCloneButton;
+
+// 底部导航栏指定按钮隐藏
+@property (nonatomic, assign) BOOL bottomBarCleanerEnabled;
+@property (nonatomic, assign) BOOL bottomBarHideShop;
+@property (nonatomic, assign) BOOL bottomBarHideNearby;
+@property (nonatomic, assign) BOOL bottomBarHideFriends;
+@property (nonatomic, assign) BOOL bottomBarHideShootPlus;
+@property (nonatomic, assign) BOOL bottomBarHideMessage;
+@property (nonatomic, assign) BOOL bottomBarHideRedDot;
+
+// 直播间增强（清屏 / 屏蔽挂件 / 自动最高画质）
+@property (nonatomic, assign) BOOL liveCleanScreenEnabled;
+@property (nonatomic, assign) BOOL liveHideWidgetsEnabled;
+@property (nonatomic, assign) BOOL liveHighestQualityEnabled;
+
+// 配置本地 JSON 导入导出（不包含敏感 Keychain 密钥）
+- (NSString *)exportSettingsJSONString;
+- (BOOL)importSettingsFromJSONString:(NSString *)jsonString error:(NSError * _Nullable * _Nullable)outError;
 
 // v4.5 Verified Private Message Anti-Recall Guard (zero normal-IM corruption)
 @property (nonatomic, assign) BOOL recallGuardEnabled;

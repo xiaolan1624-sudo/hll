@@ -1,4 +1,5 @@
 #import "DAISafeHook.h"
+#import "DAIDiagnosticLog.h"
 #import <os/lock.h>
 #import <string.h>
 
@@ -10,6 +11,12 @@ static void DAISafeHookInitOnce(void) {
     dispatch_once(&onceToken, ^{
         gDAISafeOrigTable = [NSMutableDictionary dictionary];
     });
+}
+
+static void DAISafeLogSkip(Class cls, SEL sel, NSString *reason) {
+    if (!cls || !sel) return;
+    [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"Hook skipped %@.%@ (%@)",
+                                   NSStringFromClass(cls), NSStringFromSelector(sel), reason ?: @"unknown"]];
 }
 
 /// Skip Objective-C type qualifiers like r, n, N, o, O, R, V
@@ -60,36 +67,51 @@ static NSString *DAISafeHookKey(Class cls, SEL sel, BOOL isClassMethod) {
     return [NSString stringWithFormat:@"%@|%@|%d", NSStringFromClass(cls), NSStringFromSelector(sel), isClassMethod ? 1 : 0];
 }
 
-IMP _Nullable DAISafeSwizzle(Class _Nullable cls,
-                             SEL _Nullable sel,
-                             BOOL isClassMethod,
-                             char expectedRet,
-                             const char *expectedArgs,
-                             IMP replacement) {
+static IMP _Nullable DAISafeSwizzleCore(Class _Nullable cls,
+                                        SEL _Nullable sel,
+                                        BOOL isClassMethod,
+                                        BOOL allowInherited,
+                                        char expectedRet,
+                                        const char *expectedArgs,
+                                        IMP replacement) {
     if (!cls || !sel || !replacement || !expectedArgs) return NULL;
     DAISafeHookInitOnce();
 
-    if (!DAIClassDirectlyOwnsSelector(cls, sel, isClassMethod)) return NULL;
+    BOOL directlyOwned = DAIClassDirectlyOwnsSelector(cls, sel, isClassMethod);
+    if (!directlyOwned && !allowInherited) {
+        DAISafeLogSkip(cls, sel, @"selector not directly owned");
+        return NULL;
+    }
 
     Method m = isClassMethod ? class_getClassMethod(cls, sel) : class_getInstanceMethod(cls, sel);
-    if (!m) return NULL;
+    if (!m) {
+        DAISafeLogSkip(cls, sel, @"method missing");
+        return NULL;
+    }
 
     size_t expArgCount = strlen(expectedArgs);
     unsigned int actualArgCount = method_getNumberOfArguments(m);
     if (actualArgCount != (unsigned int)(expArgCount + 2)) {
+        DAISafeLogSkip(cls, sel, @"arg count mismatch");
         return NULL;
     }
 
     char *retType = method_copyReturnType(m);
     BOOL retOK = DAITypeMatchesCode(retType, expectedRet);
     if (retType) free(retType);
-    if (!retOK) return NULL;
+    if (!retOK) {
+        DAISafeLogSkip(cls, sel, @"return type mismatch");
+        return NULL;
+    }
 
     for (size_t i = 0; i < expArgCount; i++) {
         char *argType = method_copyArgumentType(m, (unsigned int)(i + 2));
         BOOL argOK = DAITypeMatchesCode(argType, expectedArgs[i]);
         if (argType) free(argType);
-        if (!argOK) return NULL;
+        if (!argOK) {
+            DAISafeLogSkip(cls, sel, [NSString stringWithFormat:@"arg %lu type mismatch", (unsigned long)i]);
+            return NULL;
+        }
     }
 
     NSString *key = DAISafeHookKey(cls, sel, isClassMethod);
@@ -100,17 +122,41 @@ IMP _Nullable DAISafeSwizzle(Class _Nullable cls,
     if (existing) {
         resultOrig = (IMP)[existing pointerValue];
     } else {
-        // CRITICAL: Capture & store original IMP BEFORE publishing replacement via method_setImplementation!
-        // This guarantees zero race window on background threads (e.g. TIMX IM sync threads).
         IMP currentImp = method_getImplementation(m);
         if (currentImp && currentImp != replacement) {
             gDAISafeOrigTable[key] = [NSValue valueWithPointer:currentImp];
-            method_setImplementation(m, replacement);
+            Class target = isClassMethod ? object_getClass(cls) : cls;
+            if (!directlyOwned) {
+                const char *types = method_getTypeEncoding(m);
+                if (!class_addMethod(target, sel, replacement, types)) {
+                    method_setImplementation(m, replacement);
+                }
+            } else {
+                method_setImplementation(m, replacement);
+            }
             resultOrig = currentImp;
         }
     }
     os_unfair_lock_unlock(&gDAISafeHookLock);
     return resultOrig;
+}
+
+IMP _Nullable DAISafeSwizzle(Class _Nullable cls,
+                             SEL _Nullable sel,
+                             BOOL isClassMethod,
+                             char expectedRet,
+                             const char *expectedArgs,
+                             IMP replacement) {
+    return DAISafeSwizzleCore(cls, sel, isClassMethod, NO, expectedRet, expectedArgs, replacement);
+}
+
+IMP _Nullable DAISafeSwizzleAllowInherited(Class _Nullable cls,
+                                           SEL _Nullable sel,
+                                           BOOL isClassMethod,
+                                           char expectedRet,
+                                           const char *expectedArgs,
+                                           IMP replacement) {
+    return DAISafeSwizzleCore(cls, sel, isClassMethod, YES, expectedRet, expectedArgs, replacement);
 }
 
 IMP _Nullable DAISafeOrigIMP(Class _Nullable cls, SEL _Nullable sel, BOOL isClassMethod) {

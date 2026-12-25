@@ -1,9 +1,19 @@
 #import "DAIMediaSaver.h"
+#import "DAIAuthorGate.h"
+#import "DAIConfig.h"
+#import "DAISafeHook.h"
 #import "DAITheme.h"
+#import "DAIGlassTheme.h"
+#import "DAIDiagnosticLog.h"
 #import "DAIVideoExtractor.h"
 #import "DAIVideoMetaLabel.h"
 #import <Photos/Photos.h>
 #import <AVFoundation/AVFoundation.h>
+#import <objc/runtime.h>
+
+static BOOL gDAINativeSaveHooksInstalled = NO;
+static NSMutableArray<NSString *> *gDAINativeSaveLogs = nil;
+static CFAbsoluteTime gDAILastNativeInterceptTime = 0;
 
 #pragma mark - Parsed Media Snapshot
 
@@ -14,7 +24,9 @@
 @property (nonatomic, copy) NSString *avatarURL;
 @property (nonatomic, copy) NSString *videoURL;
 @property (nonatomic, strong) NSArray<NSString *> *videoURLs;
+@property (nonatomic, strong) NSArray<NSDictionary *> *qualityOptions; // @{@"label":..., @"urls":@[...]}
 @property (nonatomic, strong) NSArray<NSArray<NSString *> *> *albumImageCandidateLists;
+@property (nonatomic, strong) NSArray<NSArray<NSString *> *> *albumLiveVideoCandidateLists;
 @property (nonatomic, strong) NSArray<NSString *> *albumImageURLs;
 @property (nonatomic, copy) NSString *musicTitle;
 @property (nonatomic, copy) NSString *musicURL;
@@ -134,8 +146,9 @@ static NSMutableURLRequest *DAIMSRequestForURLString(NSString *urlStr, BOOL with
         [req setValue:@"https://www.douyin.com/" forHTTPHeaderField:@"Referer"];
         [req setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148" forHTTPHeaderField:@"User-Agent"];
     } else {
-        // Native iOS Aweme headers avoid ByteDance CDN 403 anti-hotlink mismatches
-        [req setValue:@"Aweme/40.6.0 (iPhone; iOS 18.0; Scale/3.00)" forHTTPHeaderField:@"User-Agent"];
+        // 动态读取当前宿主抖音版本号，避免旧版 UA 触发 CDN 403
+        NSString *appVer = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"41.6.0";
+        [req setValue:[NSString stringWithFormat:@"Aweme/%@ (iPhone; iOS 18.0; Scale/3.00)", appVer] forHTTPHeaderField:@"User-Agent"];
         [req setValue:@"*/*" forHTTPHeaderField:@"Accept"];
     }
     return req;
@@ -225,13 +238,20 @@ static void DAIMSSuccessHaptic(void) {
 
 #pragma mark - Amber Frosted Media Saver Card (Multi-CDN Fallback + Auto Remux + Guaranteed Save)
 
-@interface DAIMediaSaverCardView : UIView <NSURLSessionDownloadDelegate>
+@interface DAIMediaSaverCardView : UIView <NSURLSessionDownloadDelegate, UICollectionViewDataSource, UICollectionViewDelegate>
 @property (nonatomic, strong) DAIParsedMediaInfo *media;
 @property (nonatomic, strong) UIView *card;
 @property (nonatomic, strong) UIImageView *avatarView;
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UIProgressView *progressView;
 @property (nonatomic, strong) UIButton *primarySaveBtn;
+@property (nonatomic, strong) UIButton *qualityOrPickerBtn;
+@property (nonatomic, strong, nullable) UIView *albumPickerOverlay;
+@property (nonatomic, strong, nullable) UICollectionView *albumPickerGrid;
+@property (nonatomic, strong, nullable) UIButton *albumPickerConfirmBtn;
+@property (nonatomic, strong, nullable) NSMutableIndexSet *pickerSelectedIndices;
+@property (nonatomic, strong, nullable) NSArray<NSString *> *activeVideoCandidates;
+@property (nonatomic, assign) NSInteger selectedQualityIndex;
 @property (nonatomic, strong, nullable) NSURLSession *activeDownloadSession;
 @property (nonatomic, strong, nullable) AVAssetExportSession *activeExportSession;
 @property (nonatomic, copy, nullable) NSString *pendingTempVideoPath;
@@ -281,8 +301,11 @@ static void DAIMSSuccessHaptic(void) {
         card.layer.borderWidth = 1.1;
         card.layer.borderColor = [UIColor colorWithRed:0.961 green:0.620 blue:0.043 alpha:0.42].CGColor;
         card.clipsToBounds = YES;
+        [DAIGlassTheme applyGlassSurfaceToView:card cornerRadius:22.0];
         self.card = card;
         [self addSubview:card];
+        self.selectedQualityIndex = -1;
+        self.activeVideoCandidates = media.videoURLs;
 
         UIStackView *root = [[UIStackView alloc] init];
         root.translatesAutoresizingMaskIntoConstraints = NO;
@@ -391,7 +414,12 @@ static void DAIMSSuccessHaptic(void) {
         self.primarySaveBtn.layer.cornerRadius = 13.0;
         [self.primarySaveBtn.heightAnchor constraintEqualToConstant:46].active = YES;
         if (isAlbum) {
-            [self.primarySaveBtn setTitle:[NSString stringWithFormat:@"📸 一键保存全部图集（%lu 张）到相册", (unsigned long)media.albumImageURLs.count] forState:UIControlStateNormal];
+            NSInteger liveCnt = 0;
+            for (NSArray *lv in media.albumLiveVideoCandidateLists) {
+                if (lv.count > 0) liveCnt++;
+            }
+            NSString *liveTag = liveCnt > 0 ? [NSString stringWithFormat:@" · 含 %ld 张实况 LivePhoto", (long)liveCnt] : @"";
+            [self.primarySaveBtn setTitle:[NSString stringWithFormat:@"📸 一键保存全部图集（%lu 张%@）", (unsigned long)media.albumImageURLs.count, liveTag] forState:UIControlStateNormal];
             [self.primarySaveBtn addTarget:self action:@selector(primaryButtonTapped) forControlEvents:UIControlEventTouchUpInside];
         } else {
             [self.primarySaveBtn setTitle:@"🎬 一键无水印保存视频到相册" forState:UIControlStateNormal];
@@ -402,6 +430,19 @@ static void DAIMSSuccessHaptic(void) {
             }
         }
         [root addArrangedSubview:self.primarySaveBtn];
+
+        // 4.5 Quality Picker (video) OR Album Grid Multi-Select Picker (album)
+        if (isAlbum && media.albumImageURLs.count > 1) {
+            UIButton *pickBtn = [self secondaryButtonWithTitle:@"☑️ 打开图集多选器（挑图 / 实况单独存）" action:@selector(openAlbumPickerTapped)];
+            [pickBtn.heightAnchor constraintEqualToConstant:40].active = YES;
+            self.qualityOrPickerBtn = pickBtn;
+            [root addArrangedSubview:pickBtn];
+        } else if (!isAlbum && media.qualityOptions.count > 1) {
+            UIButton *qBtn = [self secondaryButtonWithTitle:[NSString stringWithFormat:@"🎞 切换下载画质（共 %lu 档可选）", (unsigned long)media.qualityOptions.count] action:@selector(openQualityPickerTapped)];
+            [qBtn.heightAnchor constraintEqualToConstant:40].active = YES;
+            self.qualityOrPickerBtn = qBtn;
+            [root addArrangedSubview:qBtn];
+        }
 
         // 5. Secondary Row: Save Music + Save HD Avatar
         UIStackView *row2 = [[UIStackView alloc] init];
@@ -565,8 +606,40 @@ static void DAIMSSuccessHaptic(void) {
     });
 }
 
+- (void)openQualityPickerTapped {
+    if (self.isBusy || self.media.qualityOptions.count == 0) return;
+    UIViewController *topVC = [DAIVideoExtractor topMostViewController];
+    if (!topVC) return;
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"选择视频下载画质"
+                                                                   message:@"优先推荐 H.264 兼容性最佳，HEVC/高码率体积更清晰"
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"默认智能线路（自动回退）" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+        self.selectedQualityIndex = -1;
+        self.activeVideoCandidates = self.media.videoURLs;
+        [self.qualityOrPickerBtn setTitle:[NSString stringWithFormat:@"🎞 画质：默认智能（共 %lu 档）", (unsigned long)self.media.qualityOptions.count] forState:UIControlStateNormal];
+    }]];
+    for (NSInteger i = 0; i < (NSInteger)self.media.qualityOptions.count; i++) {
+        NSDictionary *opt = self.media.qualityOptions[(NSUInteger)i];
+        NSString *lbl = opt[@"label"] ?: @"高清档位";
+        [sheet addAction:[UIAlertAction actionWithTitle:lbl style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            self.selectedQualityIndex = i;
+            NSArray *urls = opt[@"urls"];
+            if ([urls isKindOfClass:[NSArray class]] && urls.count > 0) {
+                self.activeVideoCandidates = urls;
+                [self.qualityOrPickerBtn setTitle:[NSString stringWithFormat:@"🎞 已选画质：%@", lbl] forState:UIControlStateNormal];
+                [self saveVideoTapped];
+            }
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.qualityOrPickerBtn ?: self.card;
+    [topVC presentViewController:sheet animated:YES completion:nil];
+}
+
 - (void)startDownloadForCurrentCandidate {
-    if (self.currentCandidateIdx < 0 || self.currentCandidateIdx >= (NSInteger)self.media.videoURLs.count) {
+    NSArray<NSString *> *cands = self.activeVideoCandidates.count > 0 ? self.activeVideoCandidates : self.media.videoURLs;
+    if (self.currentCandidateIdx < 0 || self.currentCandidateIdx >= (NSInteger)cands.count) {
+        [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"视频下载失败：全部 %lu 条线路均耗尽", (unsigned long)cands.count]];
         dispatch_async(dispatch_get_main_queue(), ^{
             self.isBusy = NO;
             [self.primarySaveBtn setTitle:@"🎬 重试无水印保存视频" forState:UIControlStateNormal];
@@ -575,8 +648,8 @@ static void DAIMSSuccessHaptic(void) {
         return;
     }
 
-    NSString *urlStr = self.media.videoURLs[self.currentCandidateIdx];
-    NSUInteger total = self.media.videoURLs.count;
+    NSString *urlStr = cands[self.currentCandidateIdx];
+    NSUInteger total = cands.count;
     NSString *lineTag = total > 1
         ? [NSString stringWithFormat:@"线路 %ld/%lu", (long)(self.currentCandidateIdx + 1), (unsigned long)total]
         : @"直链";
@@ -844,10 +917,223 @@ didFinishDownloadingToURL:(NSURL *)location {
     });
 }
 
-#pragma mark - Album, Music & Avatar Saving
+#pragma mark - Album Grid Multi-Select Picker & LivePhoto-Aware Batch Queue
+
+- (void)openAlbumPickerTapped {
+    if (self.isBusy || self.media.albumImageURLs.count == 0) return;
+    if (self.albumPickerOverlay) [self.albumPickerOverlay removeFromSuperview];
+
+    self.pickerSelectedIndices = [NSMutableIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.media.albumImageURLs.count)];
+
+    UIView *overlay = [[UIView alloc] initWithFrame:self.bounds];
+    overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    overlay.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.76];
+    [self addSubview:overlay];
+    self.albumPickerOverlay = overlay;
+
+    UIView *sheet = [[UIView alloc] init];
+    sheet.translatesAutoresizingMaskIntoConstraints = NO;
+    sheet.backgroundColor = [DAITheme cardBg];
+    sheet.layer.cornerRadius = 20.0;
+    sheet.clipsToBounds = YES;
+    [DAIGlassTheme applyGlassSurfaceToView:sheet cornerRadius:20.0];
+    [overlay addSubview:sheet];
+
+    UILabel *titleLbl = [[UILabel alloc] init];
+    titleLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    titleLbl.text = [NSString stringWithFormat:@"选择要保存的图片（共 %lu 张）", (unsigned long)self.media.albumImageURLs.count];
+    titleLbl.font = [UIFont boldSystemFontOfSize:15.5];
+    titleLbl.textColor = [DAITheme primaryText];
+    [sheet addSubview:titleLbl];
+
+    UIButton *selAllBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    selAllBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [selAllBtn setTitle:@"全选/反选" forState:UIControlStateNormal];
+    [selAllBtn setTitleColor:[DAITheme amberLightText] forState:UIControlStateNormal];
+    selAllBtn.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
+    [selAllBtn addTarget:self action:@selector(toggleAlbumPickerSelectAllTapped) forControlEvents:UIControlEventTouchUpInside];
+    [sheet addSubview:selAllBtn];
+
+    UIButton *closeBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    closeBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [closeBtn setTitle:@"关闭" forState:UIControlStateNormal];
+    [closeBtn setTitleColor:[DAITheme secondaryText] forState:UIControlStateNormal];
+    [closeBtn addTarget:self action:@selector(dismissAlbumPickerOverlay) forControlEvents:UIControlEventTouchUpInside];
+    [sheet addSubview:closeBtn];
+
+    UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
+    layout.minimumInteritemSpacing = 8.0;
+    layout.minimumLineSpacing = 8.0;
+    CGFloat itemW = floor((MAX(280.0, self.bounds.size.width - 72.0) - 16.0) / 3.0);
+    layout.itemSize = CGSizeMake(itemW, itemW * 1.25);
+
+    UICollectionView *grid = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
+    grid.translatesAutoresizingMaskIntoConstraints = NO;
+    grid.backgroundColor = [UIColor clearColor];
+    grid.dataSource = self;
+    grid.delegate = self;
+    [grid registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:@"DAIPickerCell"];
+    [sheet addSubview:grid];
+    self.albumPickerGrid = grid;
+
+    UIButton *confirmBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    confirmBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    confirmBtn.backgroundColor = [DAITheme amberAccent];
+    [confirmBtn setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
+    confirmBtn.titleLabel.font = [UIFont boldSystemFontOfSize:15.0];
+    confirmBtn.layer.cornerRadius = 12.0;
+    [confirmBtn addTarget:self action:@selector(confirmAlbumPickerSaveTapped) forControlEvents:UIControlEventTouchUpInside];
+    [sheet addSubview:confirmBtn];
+    self.albumPickerConfirmBtn = confirmBtn;
+    [self updateAlbumPickerConfirmTitle];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [sheet.centerYAnchor constraintEqualToAnchor:overlay.centerYAnchor],
+        [sheet.leadingAnchor constraintEqualToAnchor:overlay.leadingAnchor constant:16.0],
+        [sheet.trailingAnchor constraintEqualToAnchor:overlay.trailingAnchor constant:-16.0],
+        [sheet.heightAnchor constraintEqualToAnchor:overlay.heightAnchor multiplier:0.68],
+
+        [titleLbl.topAnchor constraintEqualToAnchor:sheet.topAnchor constant:16.0],
+        [titleLbl.leadingAnchor constraintEqualToAnchor:sheet.leadingAnchor constant:16.0],
+        [closeBtn.centerYAnchor constraintEqualToAnchor:titleLbl.centerYAnchor],
+        [closeBtn.trailingAnchor constraintEqualToAnchor:sheet.trailingAnchor constant:-16.0],
+        [selAllBtn.centerYAnchor constraintEqualToAnchor:titleLbl.centerYAnchor],
+        [selAllBtn.trailingAnchor constraintEqualToAnchor:closeBtn.leadingAnchor constant:-14.0],
+
+        [grid.topAnchor constraintEqualToAnchor:titleLbl.bottomAnchor constant:12.0],
+        [grid.leadingAnchor constraintEqualToAnchor:sheet.leadingAnchor constant:14.0],
+        [grid.trailingAnchor constraintEqualToAnchor:sheet.trailingAnchor constant:-14.0],
+        [grid.bottomAnchor constraintEqualToAnchor:confirmBtn.topAnchor constant:-12.0],
+
+        [confirmBtn.leadingAnchor constraintEqualToAnchor:sheet.leadingAnchor constant:16.0],
+        [confirmBtn.trailingAnchor constraintEqualToAnchor:sheet.trailingAnchor constant:-16.0],
+        [confirmBtn.bottomAnchor constraintEqualToAnchor:sheet.bottomAnchor constant:-16.0],
+        [confirmBtn.heightAnchor constraintEqualToConstant:44.0]
+    ]];
+}
+
+- (void)updateAlbumPickerConfirmTitle {
+    NSUInteger cnt = self.pickerSelectedIndices.count;
+    [self.albumPickerConfirmBtn setTitle:(cnt > 0 ? [NSString stringWithFormat:@"保存已选 %lu 张到相册", (unsigned long)cnt] : @"请至少勾选 1 张") forState:UIControlStateNormal];
+    self.albumPickerConfirmBtn.enabled = (cnt > 0);
+    self.albumPickerConfirmBtn.alpha = (cnt > 0) ? 1.0 : 0.45;
+}
+
+- (void)toggleAlbumPickerSelectAllTapped {
+    if (self.pickerSelectedIndices.count == self.media.albumImageURLs.count) {
+        [self.pickerSelectedIndices removeAllIndexes];
+    } else {
+        [self.pickerSelectedIndices addIndexesInRange:NSMakeRange(0, self.media.albumImageURLs.count)];
+    }
+    [self updateAlbumPickerConfirmTitle];
+    [self.albumPickerGrid reloadData];
+}
+
+- (void)dismissAlbumPickerOverlay {
+    [self.albumPickerOverlay removeFromSuperview];
+    self.albumPickerOverlay = nil;
+}
+
+- (void)confirmAlbumPickerSaveTapped {
+    if (self.isBusy || self.pickerSelectedIndices.count == 0) return;
+    NSMutableArray<NSNumber *> *queue = [NSMutableArray array];
+    [self.pickerSelectedIndices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
+        [queue addObject:@(idx)];
+    }];
+    [self dismissAlbumPickerOverlay];
+    [self startAlbumBatchQueue:queue];
+}
+
+- (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
+    return (NSInteger)self.media.albumImageURLs.count;
+}
+
+- (__kindof UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
+    UICollectionViewCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"DAIPickerCell" forIndexPath:indexPath];
+    UIImageView *iv = (UIImageView *)[cell.contentView viewWithTag:201];
+    UILabel *badge = (UILabel *)[cell.contentView viewWithTag:202];
+    UILabel *liveLbl = (UILabel *)[cell.contentView viewWithTag:203];
+    if (!iv) {
+        cell.contentView.layer.cornerRadius = 10.0;
+        cell.contentView.clipsToBounds = YES;
+        cell.contentView.backgroundColor = [DAITheme cardHighlightBg];
+        iv = [[UIImageView alloc] initWithFrame:cell.contentView.bounds];
+        iv.tag = 201;
+        iv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        iv.contentMode = UIViewContentModeScaleAspectFill;
+        [cell.contentView addSubview:iv];
+
+        badge = [[UILabel alloc] initWithFrame:CGRectMake(cell.contentView.bounds.size.width - 28, 6, 22, 22)];
+        badge.tag = 202;
+        badge.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+        badge.layer.cornerRadius = 11.0;
+        badge.clipsToBounds = YES;
+        badge.textAlignment = NSTextAlignmentCenter;
+        badge.font = [UIFont boldSystemFontOfSize:12.0];
+        [cell.contentView addSubview:badge];
+
+        liveLbl = [[UILabel alloc] initWithFrame:CGRectMake(6, 6, 44, 18)];
+        liveLbl.tag = 203;
+        liveLbl.layer.cornerRadius = 6.0;
+        liveLbl.clipsToBounds = YES;
+        liveLbl.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.65];
+        liveLbl.textColor = [DAITheme amberLightText];
+        liveLbl.font = [UIFont boldSystemFontOfSize:10.0];
+        liveLbl.textAlignment = NSTextAlignmentCenter;
+        liveLbl.text = @"LIVE";
+        [cell.contentView addSubview:liveLbl];
+    }
+
+    BOOL sel = [self.pickerSelectedIndices containsIndex:(NSUInteger)indexPath.item];
+    badge.text = sel ? @"✓" : @"";
+    badge.backgroundColor = sel ? [DAITheme amberAccent] : [UIColor colorWithWhite:0.0 alpha:0.45];
+    badge.textColor = [UIColor blackColor];
+    cell.contentView.layer.borderWidth = sel ? 2.0 : 0.5;
+    cell.contentView.layer.borderColor = sel ? [DAITheme amberAccent].CGColor : [UIColor colorWithWhite:1.0 alpha:0.15].CGColor;
+
+    BOOL hasLive = (indexPath.item < (NSInteger)self.media.albumLiveVideoCandidateLists.count &&
+                    self.media.albumLiveVideoCandidateLists[(NSUInteger)indexPath.item].count > 0);
+    liveLbl.hidden = !hasLive;
+
+    iv.image = nil;
+    NSString *urlStr = self.media.albumImageURLs[(NSUInteger)indexPath.item];
+    NSURLRequest *req = DAIMSRequestForURLString(urlStr, NO);
+    if (req) {
+        NSURLSession *s = DAIMSCreateCleanSessionWithDelegate(nil);
+        [[s dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+            [s finishTasksAndInvalidate];
+            UIImage *img = d.length > 0 ? [UIImage imageWithData:d] : nil;
+            if (img) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    UICollectionViewCell *cur = [collectionView cellForItemAtIndexPath:indexPath];
+                    UIImageView *curIv = (UIImageView *)[cur.contentView viewWithTag:201];
+                    curIv.image = img;
+                });
+            }
+        }] resume];
+    }
+    return cell;
+}
+
+- (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
+    if ([self.pickerSelectedIndices containsIndex:(NSUInteger)indexPath.item]) {
+        [self.pickerSelectedIndices removeIndex:(NSUInteger)indexPath.item];
+    } else {
+        [self.pickerSelectedIndices addIndex:(NSUInteger)indexPath.item];
+    }
+    [self updateAlbumPickerConfirmTitle];
+    [collectionView reloadItemsAtIndexPaths:@[indexPath]];
+}
 
 - (void)saveAlbumTapped {
     if (self.isBusy || self.media.albumImageCandidateLists.count == 0) return;
+    NSMutableArray<NSNumber *> *all = [NSMutableArray array];
+    for (NSUInteger i = 0; i < self.media.albumImageCandidateLists.count; i++) [all addObject:@(i)];
+    [self startAlbumBatchQueue:all];
+}
+
+- (void)startAlbumBatchQueue:(NSArray<NSNumber *> *)queue {
+    if (self.isBusy || queue.count == 0) return;
     self.isBusy = YES;
     self.progressView.progressTintColor = [DAITheme amberAccent];
     [self.primarySaveBtn setTitle:@"正在批量保存图集…" forState:UIControlStateNormal];
@@ -856,40 +1142,59 @@ didFinishDownloadingToURL:(NSURL *)location {
     DAIMSEnsurePhotoPermission(^(BOOL granted) {
         if (!granted) {
             self.isBusy = NO;
-            [self.primarySaveBtn setTitle:[NSString stringWithFormat:@"📸 一键保存全部图集（%lu 张）到相册", (unsigned long)self.media.albumImageCandidateLists.count] forState:UIControlStateNormal];
+            [self.primarySaveBtn setTitle:@"📸 重试保存图集" forState:UIControlStateNormal];
             [self setStatus:@"❌ 未获得相册权限，请在系统设置→抖音→照片中允许添加照片" color:[DAITheme coralDanger] progress:0 showProgress:NO];
             return;
         }
-        [self saveAlbumImageAtIndex:0 mirrorIndex:0 savedCount:0 failCount:0];
+        [self saveAlbumQueue:queue pos:0 mirrorIndex:0 savedCount:0 liveSavedCount:0 failCount:0];
     });
 }
 
-- (void)saveAlbumImageAtIndex:(NSInteger)idx mirrorIndex:(NSInteger)mirrorIdx savedCount:(NSInteger)saved failCount:(NSInteger)failed {
-    NSInteger total = (NSInteger)self.media.albumImageCandidateLists.count;
-    if (idx >= total) {
+- (void)saveAlbumQueue:(NSArray<NSNumber *> *)queue
+                   pos:(NSInteger)pos
+           mirrorIndex:(NSInteger)mirrorIdx
+            savedCount:(NSInteger)saved
+        liveSavedCount:(NSInteger)liveSaved
+             failCount:(NSInteger)failed {
+    NSInteger total = (NSInteger)queue.count;
+    if (pos >= total) {
         if (saved == 0) {
             self.isBusy = NO;
             [self.primarySaveBtn setTitle:@"📸 重试保存图集" forState:UIControlStateNormal];
             [self setStatus:@"❌ 图集下载失败，请检查网络或切换视频后重试" color:[DAITheme coralDanger] progress:0 showProgress:NO];
             return;
         }
-        NSString *doneMsg = [NSString stringWithFormat:@"✅ 图集保存完成：成功 %ld 张%@",
-                             (long)saved,
-                             failed > 0 ? [NSString stringWithFormat:@"，跳过 %ld 张", (long)failed] : @"（全部高清无水印）"];
+        NSString *liveStr = liveSaved > 0 ? [NSString stringWithFormat:@"（含 %ld 张实况 LivePhoto）", (long)liveSaved] : @"";
+        NSString *doneMsg = [NSString stringWithFormat:@"✅ 批量保存完成：成功 %ld 张%@%@",
+                             (long)saved, liveStr,
+                             failed > 0 ? [NSString stringWithFormat:@"，跳过 %ld 张", (long)failed] : @""];
         [self markPrimarySaveCompletedWithMessage:doneMsg];
         return;
     }
 
-    NSArray<NSString *> *mirrors = self.media.albumImageCandidateLists[idx];
-    if (mirrorIdx >= (NSInteger)mirrors.count) {
-        [self saveAlbumImageAtIndex:idx + 1 mirrorIndex:0 savedCount:saved failCount:failed + 1];
+    NSInteger itemIdx = [queue[(NSUInteger)pos] integerValue];
+    if (itemIdx < 0 || itemIdx >= (NSInteger)self.media.albumImageCandidateLists.count) {
+        [self saveAlbumQueue:queue pos:pos + 1 mirrorIndex:0 savedCount:saved liveSavedCount:liveSaved failCount:failed + 1];
         return;
     }
 
-    float prog = (float)idx / (float)MAX(1, total);
-    [self setStatus:[NSString stringWithFormat:@"正在保存高清原图 %ld / %ld…", (long)(idx + 1), (long)total] color:[DAITheme amberLightText] progress:prog showProgress:YES];
+    NSArray<NSString *> *mirrors = self.media.albumImageCandidateLists[(NSUInteger)itemIdx];
+    if (mirrorIdx >= (NSInteger)mirrors.count) {
+        [self saveAlbumQueue:queue pos:pos + 1 mirrorIndex:0 savedCount:saved liveSavedCount:liveSaved failCount:failed + 1];
+        return;
+    }
 
-    NSURLRequest *req = DAIMSRequestForURLString(mirrors[mirrorIdx], NO);
+    NSArray<NSString *> *liveMirrors = (itemIdx < (NSInteger)self.media.albumLiveVideoCandidateLists.count)
+        ? self.media.albumLiveVideoCandidateLists[(NSUInteger)itemIdx]
+        : @[];
+    BOOL isLive = (liveMirrors.count > 0);
+    float prog = (float)pos / (float)MAX(1, total);
+    [self setStatus:[NSString stringWithFormat:@"正在保存%@ %ld / %ld…", isLive ? @"实况 LivePhoto" : @"高清原图", (long)(pos + 1), (long)total]
+              color:[DAITheme amberLightText]
+           progress:prog
+       showProgress:YES];
+
+    NSURLRequest *req = DAIMSRequestForURLString(mirrors[(NSUInteger)mirrorIdx], NO);
     NSURLSession *sess = DAIMSCreateCleanSessionWithDelegate(nil);
     [[sess dataTaskWithRequest:req completionHandler:^(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error) {
         [sess finishTasksAndInvalidate];
@@ -897,15 +1202,68 @@ didFinishDownloadingToURL:(NSURL *)location {
         UIImage *img = (code >= 200 && code < 300 && data.length > 512) ? [UIImage imageWithData:data] : nil;
         if (!img) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                [self saveAlbumImageAtIndex:idx mirrorIndex:mirrorIdx + 1 savedCount:saved failCount:failed];
+                [self saveAlbumQueue:queue pos:pos mirrorIndex:mirrorIdx + 1 savedCount:saved liveSavedCount:liveSaved failCount:failed];
             });
             return;
         }
+
+        // 若该图集项附带实况视频流，下载配对视频并用 PHAssetCreationRequest 写入真实 LivePhoto
+        if (isLive) {
+            NSURLRequest *vReq = DAIMSRequestForURLString(liveMirrors.firstObject, NO);
+            NSURLSession *vSess = DAIMSCreateCleanSessionWithDelegate(nil);
+            [[vSess downloadTaskWithRequest:vReq completionHandler:^(NSURL * _Nullable loc, NSURLResponse * _Nullable vResp, NSError * _Nullable vErr) {
+                [vSess finishTasksAndInvalidate];
+                NSInteger vCode = [vResp isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)vResp).statusCode : 200;
+                NSString *tmpImg = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"dai_lp_%u.jpg", arc4random()]];
+                NSString *tmpVid = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"dai_lp_%u.mov", arc4random()]];
+                BOOL hasPairedVid = (!vErr && loc && vCode >= 200 && vCode < 300 &&
+                                     [[NSFileManager defaultManager] moveItemAtURL:loc toURL:[NSURL fileURLWithPath:tmpVid] error:nil]);
+                NSData *jpgData = UIImageJPEGRepresentation(img, 0.95) ?: data;
+                [jpgData writeToFile:tmpImg atomically:YES];
+
+                if (hasPairedVid) {
+                    [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+                        PHAssetCreationRequest *cr = [PHAssetCreationRequest creationRequestForAsset];
+                        [cr addResourceWithType:PHAssetResourceTypePhoto fileURL:[NSURL fileURLWithPath:tmpImg] options:nil];
+                        [cr addResourceWithType:PHAssetResourceTypePairedVideo fileURL:[NSURL fileURLWithPath:tmpVid] options:nil];
+                    } completionHandler:^(BOOL ok, NSError * _Nullable lpErr) {
+                        [[NSFileManager defaultManager] removeItemAtPath:tmpImg error:nil];
+                        [[NSFileManager defaultManager] removeItemAtPath:tmpVid error:nil];
+                        if (ok) {
+                            dispatch_async(dispatch_get_main_queue(), ^{
+                                [self saveAlbumQueue:queue pos:pos + 1 mirrorIndex:0 savedCount:saved + 1 liveSavedCount:liveSaved + 1 failCount:failed];
+                            });
+                        } else {
+                            // 配对 LivePhoto 失败时自动回退保存高清静图，绝不丢图
+                            [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+                                [PHAssetChangeRequest creationRequestForAssetFromImage:img];
+                            } completionHandler:^(BOOL ok2, NSError * _Nullable err2) {
+                                dispatch_async(dispatch_get_main_queue(), ^{
+                                    [self saveAlbumQueue:queue pos:pos + 1 mirrorIndex:0 savedCount:saved + (ok2 ? 1 : 0) liveSavedCount:liveSaved failCount:failed + (ok2 ? 0 : 1)];
+                                });
+                            }];
+                        }
+                    }];
+                    return;
+                }
+                [[NSFileManager defaultManager] removeItemAtPath:tmpImg error:nil];
+                [[NSFileManager defaultManager] removeItemAtPath:tmpVid error:nil];
+                [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+                    [PHAssetChangeRequest creationRequestForAssetFromImage:img];
+                } completionHandler:^(BOOL ok2, NSError * _Nullable err2) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        [self saveAlbumQueue:queue pos:pos + 1 mirrorIndex:0 savedCount:saved + (ok2 ? 1 : 0) liveSavedCount:liveSaved failCount:failed + (ok2 ? 0 : 1)];
+                    });
+                }];
+            }] resume];
+            return;
+        }
+
         [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
             [PHAssetChangeRequest creationRequestForAssetFromImage:img];
         } completionHandler:^(BOOL success, NSError * _Nullable saveErr) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                [self saveAlbumImageAtIndex:idx + 1 mirrorIndex:0 savedCount:saved + (success ? 1 : 0) failCount:failed + (success ? 0 : 1)];
+                [self saveAlbumQueue:queue pos:pos + 1 mirrorIndex:0 savedCount:saved + (success ? 1 : 0) liveSavedCount:liveSaved failCount:failed + (success ? 0 : 1)];
             });
         }];
     }] resume];
@@ -1054,8 +1412,9 @@ didFinishDownloadingToURL:(NSURL *)location {
         info.avatarURL = DAIMSExtractURL(DAIMSKVC(author, @"avatarLarger") ?: DAIMSKVC(author, @"avatarMedium") ?: DAIMSKVC(author, @"avatarThumb"));
     }
 
-    // Collect ALL unique watermark-free candidate URLs (H.264 MP4 first for 100% iOS Photos compatibility!)
+    // Collect ALL unique watermark-free candidate URLs + Multi-Quality options (H.264 MP4 first for 100% iOS Photos compatibility!)
     NSMutableArray<NSString *> *videoURLs = [NSMutableArray array];
+    NSMutableArray<NSDictionary *> *qualityOpts = [NSMutableArray array];
     id videoObj = DAIMSKVC(aweme, @"video");
     if (videoObj) {
         // 1. Direct H.264 watermark-free play URLs (highest iOS Photos compatibility!)
@@ -1080,6 +1439,19 @@ didFinishDownloadingToURL:(NSURL *)location {
             };
             [h264BRs sortUsingComparator:brSort];
             [otherBRs sortUsingComparator:brSort];
+            NSArray *allSorted = [h264BRs arrayByAddingObjectsFromArray:otherBRs];
+            for (id br in allSorted) {
+                NSMutableArray<NSString *> *brUrls = [NSMutableArray array];
+                DAIMSAppendURLsFromObj(DAIMSKVC(br, @"playAddr") ?: DAIMSKVC(br, @"playURL"), brUrls, YES);
+                if (brUrls.count > 0) {
+                    BOOL isVC1 = DAIMSBool(DAIMSKVC(br, @"isByteVC1")) || DAIMSBool(DAIMSKVC(br, @"isH265"));
+                    long long bps = DAIMSLongLong(DAIMSKVC(br, @"bitRate") ?: DAIMSKVC(br, @"bitrate"));
+                    NSString *gear = DAIMSStr(DAIMSKVC(br, @"gearName"));
+                    NSString *mbps = bps > 0 ? [NSString stringWithFormat:@"%.1f Mbps", (double)bps / 1000000.0] : @"标清/高清";
+                    NSString *label = [NSString stringWithFormat:@"%@ · %@ · %@", gear.length > 0 ? gear : @"清晰度档位", mbps, isVC1 ? @"HEVC" : @"H.264"];
+                    [qualityOpts addObject:@{@"label": label, @"urls": brUrls}];
+                }
+            }
             for (id br in h264BRs) {
                 DAIMSAppendURLsFromObj(DAIMSKVC(br, @"playAddr") ?: DAIMSKVC(br, @"playURL"), videoURLs, YES);
             }
@@ -1110,10 +1482,12 @@ didFinishDownloadingToURL:(NSURL *)location {
 
     info.videoURLs = videoURLs;
     info.videoURL = videoURLs.firstObject ?: @"";
+    info.qualityOptions = qualityOpts;
 
-    // Album images (each item keeps ALL mirror URLs for automatic fallback)
+    // Album images + LivePhoto paired video streams
     id rawImgs = DAIMSKVC(aweme, @"albumImages") ?: DAIMSKVC(aweme, @"images");
     NSMutableArray<NSArray<NSString *> *> *imgLists = [NSMutableArray array];
+    NSMutableArray<NSArray<NSString *> *> *liveVidLists = [NSMutableArray array];
     NSMutableArray<NSString *> *flatFirsts = [NSMutableArray array];
     if ([rawImgs isKindOfClass:[NSArray class]]) {
         for (id imgItem in (NSArray *)rawImgs) {
@@ -1126,11 +1500,28 @@ didFinishDownloadingToURL:(NSURL *)location {
             if (cands.count > 0 && ![flatFirsts containsObject:cands.firstObject]) {
                 [imgLists addObject:cands];
                 [flatFirsts addObject:cands.firstObject];
+
+                NSMutableArray<NSString *> *lvCands = [NSMutableArray array];
+                id lvObj = DAIMSKVC(imgItem, @"video") ?: DAIMSKVC(imgItem, @"livePhotoVideo") ?: DAIMSKVC(imgItem, @"clipVideo");
+                if (lvObj) {
+                    DAIMSAppendURLsFromObj(DAIMSKVC(lvObj, @"h264URL"), lvCands, YES);
+                    DAIMSAppendURLsFromObj(DAIMSKVC(lvObj, @"playURL"), lvCands, YES);
+                    DAIMSAppendURLsFromObj(DAIMSKVC(lvObj, @"playAddr"), lvCands, YES);
+                    DAIMSAppendURLsFromObj(DAIMSKVC(lvObj, @"downloadURL"), lvCands, YES);
+                }
+                [liveVidLists addObject:lvCands];
             }
         }
     }
     info.albumImageCandidateLists = imgLists;
+    info.albumLiveVideoCandidateLists = liveVidLists;
     info.albumImageURLs = flatFirsts;
+
+    [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"媒体保存面板打开（命中作品=%@, 视频线路=%lu, 画质档位=%lu, 图集=%lu）",
+                                   aweme ? @"YES" : @"NO",
+                                   (unsigned long)videoURLs.count,
+                                   (unsigned long)qualityOpts.count,
+                                   (unsigned long)flatFirsts.count]];
 
     id music = DAIMSKVC(aweme, @"music");
     if (music) {
@@ -1139,6 +1530,106 @@ didFinishDownloadingToURL:(NSURL *)location {
     }
 
     [DAIMediaSaverCardView showInWindow:win media:info];
+}
+
+#pragma mark - Native Douyin "Save to Album" Interception (Watermark-Free Direct Save)
+
+static BOOL DAIMSShouldInterceptNativeSave(void) {
+    if (![DAIConfig shared].directSaveNoWatermarkEnabled) return NO;
+    if (![DAIAuthorGate isUnlocked]) return NO;
+    return YES;
+}
+
+static void DAIMSTriggerInterceptedNoWatermarkSave(NSString *sourceTag) {
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (now - gDAILastNativeInterceptTime < 1.0) return;
+    gDAILastNativeInterceptTime = now;
+    [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"原生保存按钮已拦截转无水印：%@", sourceTag]];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [DAIMediaSaver presentForCurrentVideo];
+    });
+}
+
+static void DAIMS_Hook_NativeSaveVoid0(id self, SEL _cmd) {
+    if (DAIMSShouldInterceptNativeSave()) {
+        DAIMSTriggerInterceptedNoWatermarkSave([NSString stringWithFormat:@"%@.%@", NSStringFromClass([self class]), NSStringFromSelector(_cmd)]);
+        return;
+    }
+    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
+    if (orig) ((void (*)(id, SEL))orig)(self, _cmd);
+}
+
+static void DAIMS_Hook_NativeSaveVoid1(id self, SEL _cmd, id a1) {
+    if (DAIMSShouldInterceptNativeSave()) {
+        DAIMSTriggerInterceptedNoWatermarkSave([NSString stringWithFormat:@"%@.%@", NSStringFromClass([self class]), NSStringFromSelector(_cmd)]);
+        return;
+    }
+    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
+    if (orig) ((void (*)(id, SEL, id))orig)(self, _cmd, a1);
+}
+
+static void DAIMS_Hook_NativeSaveVoid2(id self, SEL _cmd, id a1, id a2) {
+    if (DAIMSShouldInterceptNativeSave()) {
+        DAIMSTriggerInterceptedNoWatermarkSave([NSString stringWithFormat:@"%@.%@", NSStringFromClass([self class]), NSStringFromSelector(_cmd)]);
+        return;
+    }
+    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
+    if (orig) ((void (*)(id, SEL, id, id))orig)(self, _cmd, a1, a2);
+}
+
+static void DAIMSLogHookResult(NSString *clsName, NSString *selName, BOOL ok) {
+    if (!gDAINativeSaveLogs) gDAINativeSaveLogs = [NSMutableArray array];
+    [gDAINativeSaveLogs addObject:[NSString stringWithFormat:@"%@ [原生无水印] %@.%@", ok ? @"✅" : @"⚪", clsName, selName]];
+}
+
++ (void)installNativeSaveHooks {
+    if (gDAINativeSaveHooksInstalled) return;
+    gDAINativeSaveHooksInstalled = YES;
+    gDAINativeSaveLogs = [NSMutableArray array];
+
+    NSInteger hitCount = 0;
+    NSArray<NSDictionary *> *targets = @[
+        @{@"cls": @"AWEShareDownloadChannel",          @"sel": @"shareWithContext:completion:", @"args": @"@@"},
+        @{@"cls": @"AWEShareDownloadChannel",          @"sel": @"share",                        @"args": @""},
+        @{@"cls": @"AWEDownloadShareChannel",          @"sel": @"shareWithContext:completion:", @"args": @"@@"},
+        @{@"cls": @"AWEDownloadShareChannel",          @"sel": @"share",                        @"args": @""},
+        @{@"cls": @"AWELongPressPanelDownloadViewModel", @"sel": @"action",                     @"args": @""},
+        @{@"cls": @"AWELongPressPanelDownloadViewModel", @"sel": @"didClick",                   @"args": @""},
+        @{@"cls": @"AWELongPressPanelSaveViewModel",   @"sel": @"action",                       @"args": @""},
+        @{@"cls": @"AWEAwemeDownloadManager",          @"sel": @"downloadWithOptions:resultBlock:", @"args": @"@@"},
+        @{@"cls": @"AWEMediaDownloadManager",          @"sel": @"downloadWithOptions:resultBlock:", @"args": @"@@"},
+        @{@"cls": @"AWEVideoDownloadManager",          @"sel": @"startDownload:",               @"args": @"@"}
+    ];
+
+    for (NSDictionary *t in targets) {
+        NSString *cn = t[@"cls"];
+        NSString *sn = t[@"sel"];
+        NSString *ac = t[@"args"];
+        Class cls = NSClassFromString(cn);
+        if (!cls) {
+            DAIMSLogHookResult(cn, sn, NO);
+            continue;
+        }
+        IMP repl = (ac.length == 0) ? (IMP)DAIMS_Hook_NativeSaveVoid0
+                 : (ac.length == 1) ? (IMP)DAIMS_Hook_NativeSaveVoid1
+                                    : (IMP)DAIMS_Hook_NativeSaveVoid2;
+        BOOL ok = (DAISafeSwizzleAllowInherited(cls, NSSelectorFromString(sn), NO, 'v', ac.UTF8String, repl) != NULL);
+        if (ok) hitCount++;
+        DAIMSLogHookResult(cn, sn, ok);
+    }
+
+    [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"原生保存按钮无水印拦截挂载完成（命中 %ld / %lu 项）",
+                                   (long)hitCount, (unsigned long)targets.count]];
+}
+
++ (NSString *)nativeSaveDiagnosticReport {
+    NSMutableString *out = [NSMutableString string];
+    [out appendFormat:@"%@ v%@ · 原生保存无水印拦截自检\n", [DAIConfig pluginDisplayName], [DAIConfig pluginVersion]];
+    [out appendFormat:@"开关状态：%@\n", [DAIConfig shared].directSaveNoWatermarkEnabled ? @"已开启" : @"未开启"];
+    for (NSString *line in gDAINativeSaveLogs) {
+        [out appendFormat:@"%@\n", line];
+    }
+    return out;
 }
 
 @end

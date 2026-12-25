@@ -1,4 +1,104 @@
 #import "DAIConfig.h"
+#import <Security/Security.h>
+
+static NSString * const kDAIKeychainService = @"com.hujianjian.douyinhelper.secrets.v1";
+
+static NSString *DAIKeychainLoadOrMigrate(NSString *accountKey, NSUserDefaults *defaults) {
+    if (accountKey.length == 0) return @"";
+    NSDictionary *query = @{
+        (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+        (__bridge id)kSecAttrService: kDAIKeychainService,
+        (__bridge id)kSecAttrAccount: accountKey,
+        (__bridge id)kSecReturnData: @YES,
+        (__bridge id)kSecMatchLimit: (__bridge id)kSecMatchLimitOne
+    };
+    CFTypeRef result = NULL;
+    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
+    if (status == errSecSuccess && result) {
+        NSData *data = (__bridge_transfer NSData *)result;
+        NSString *val = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+        if (val.length > 0) return val;
+    }
+    // 自动迁移旧版保存在 NSUserDefaults 里的密钥并清除明文残余
+    NSString *legacy = [defaults stringForKey:accountKey];
+    if (legacy.length > 0) {
+        NSData *data = [legacy dataUsingEncoding:NSUTF8StringEncoding];
+        if (data.length > 0) {
+            NSDictionary *addQuery = @{
+                (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+                (__bridge id)kSecAttrService: kDAIKeychainService,
+                (__bridge id)kSecAttrAccount: accountKey,
+                (__bridge id)kSecAttrAccessible: (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+                (__bridge id)kSecValueData: data
+            };
+            SecItemDelete((__bridge CFDictionaryRef)@{
+                (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+                (__bridge id)kSecAttrService: kDAIKeychainService,
+                (__bridge id)kSecAttrAccount: accountKey
+            });
+            if (SecItemAdd((__bridge CFDictionaryRef)addQuery, NULL) == errSecSuccess) {
+                [defaults removeObjectForKey:accountKey];
+            }
+        }
+        return legacy;
+    }
+    return @"";
+}
+
+static void DAIKeychainSave(NSString *accountKey, NSString *value, NSUserDefaults *defaults) {
+    if (accountKey.length == 0) return;
+    NSDictionary *baseQuery = @{
+        (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+        (__bridge id)kSecAttrService: kDAIKeychainService,
+        (__bridge id)kSecAttrAccount: accountKey
+    };
+    [defaults removeObjectForKey:accountKey];
+    if (value.length == 0) {
+        SecItemDelete((__bridge CFDictionaryRef)baseQuery);
+        return;
+    }
+    NSData *data = [value dataUsingEncoding:NSUTF8StringEncoding];
+    NSDictionary *updateAttrs = @{
+        (__bridge id)kSecValueData: data,
+        (__bridge id)kSecAttrAccessible: (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    };
+    OSStatus st = SecItemUpdate((__bridge CFDictionaryRef)baseQuery, (__bridge CFDictionaryRef)updateAttrs);
+    if (st == errSecItemNotFound) {
+        NSMutableDictionary *addQuery = [baseQuery mutableCopy];
+        addQuery[(__bridge id)kSecValueData] = data;
+        addQuery[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly;
+        st = SecItemAdd((__bridge CFDictionaryRef)addQuery, NULL);
+    }
+    // 极端非越狱自签容器若 Keychain 权限受限，兜底写入 defaults 防止功能不可用
+    if (st != errSecSuccess) {
+        [defaults setObject:value forKey:accountKey];
+    }
+}
+
+static NSString * const kDAIPlaybackHighestQualityKey = @"dai_v120_playback_highest_quality";
+static NSString * const kDAIPlaybackCleanScreenKey    = @"dai_v120_playback_clean_screen";
+static NSString * const kDAIPlaybackCleanKeepProgKey  = @"dai_v120_playback_clean_keep_progress";
+static NSString * const kDAIPlaybackCleanShowPauseKey = @"dai_v120_playback_clean_show_on_pause";
+static NSString * const kDAIPlaybackBlockNowPlayKey   = @"dai_v120_playback_block_nowplaying";
+static NSString * const kDAIAuthorFollowConfirmedKey  = @"dai_v120_author_follow_confirmed";
+static NSString * const kDAIPrivacyBlockReadKey       = @"dai_v120_privacy_block_read_receipt";
+static NSString * const kDAIPrivacyHideTypingKey      = @"dai_v120_privacy_hide_typing";
+static NSString * const kDAICommentCopyStripAtKey     = @"dai_v120_comment_copy_strip_at";
+static NSString * const kDAIBlockDouyinUpdateKey      = @"dai_v120_block_douyin_update";
+static NSString * const kDAIDirectSaveNoWatermarkKey  = @"dai_v120_direct_save_nowatermark";
+static NSString * const kDAIPlaybackLongPressRateKey  = @"dai_v101_playback_longpress_rate";
+static NSString * const kDAICommentMediaSaveKey       = @"dai_v101_comment_media_save";
+static NSString * const kDAIJokerShowCloneBtnKey      = @"dai_v101_joker_show_clone_btn";
+static NSString * const kDAIBottomBarCleanerOnKey     = @"dai_v101_bottom_cleaner_on";
+static NSString * const kDAIBottomBarHideShopKey      = @"dai_v101_bottom_hide_shop";
+static NSString * const kDAIBottomBarHideNearbyKey    = @"dai_v101_bottom_hide_nearby";
+static NSString * const kDAIBottomBarHideFriendsKey   = @"dai_v101_bottom_hide_friends";
+static NSString * const kDAIBottomBarHidePlusKey      = @"dai_v101_bottom_hide_plus";
+static NSString * const kDAIBottomBarHideMsgKey       = @"dai_v101_bottom_hide_msg";
+static NSString * const kDAIBottomBarHideRedDotKey    = @"dai_v101_bottom_hide_reddot";
+static NSString * const kDAILiveCleanScreenKey        = @"dai_v101_live_clean_screen";
+static NSString * const kDAILiveHideWidgetsKey        = @"dai_v101_live_hide_widgets";
+static NSString * const kDAILiveHighestQualityKey     = @"dai_v101_live_highest_quality";
 
 static NSString * const kDAIPluginEnabledKey         = @"dai_v2_plugin_enabled";
 static NSString * const kDAINoticeAcceptedKey        = @"dai_v3_notice_accepted";
@@ -188,7 +288,7 @@ static NSString * const kDAIDefaultDeepSeekURL       = @"https://api.deepseek.co
 }
 
 + (NSString *)pluginDisplayName {
-    return @"虎渐渐抖音助手";
+    return @"全都能抖音助手";
 }
 
 + (NSString *)pluginVersion {
@@ -262,10 +362,10 @@ static NSString *DAISanitizeKey(NSString *s) {
 }
 
 - (NSString *)musicAuddToken {
-    return [[self defaults] stringForKey:kDAIMusicAuddTokenKey] ?: @"";
+    return DAIKeychainLoadOrMigrate(kDAIMusicAuddTokenKey, [self defaults]);
 }
 - (void)setMusicAuddToken:(NSString *)token {
-    [[self defaults] setObject:DAITrim(token) forKey:kDAIMusicAuddTokenKey];
+    DAIKeychainSave(kDAIMusicAuddTokenKey, DAITrim(token), [self defaults]);
 }
 
 - (BOOL)jokerEnabled {
@@ -286,7 +386,7 @@ static NSString *DAISanitizeKey(NSString *s) {
 }
 
 - (BOOL)jokerPullRefreshRestore {
-    if ([[self defaults] objectForKey:kDAIJokerPullRestoreKey] == nil) return YES; // default YES: user pull-to-refresh at top of "我" restores original profile
+    if ([[self defaults] objectForKey:kDAIJokerPullRestoreKey] == nil) return NO; // 默认关闭，避免下拉刷新误关伪装
     return [[self defaults] boolForKey:kDAIJokerPullRestoreKey];
 }
 - (void)setJokerPullRefreshRestore:(BOOL)v {
@@ -310,10 +410,10 @@ static NSString *DAISanitizeKey(NSString *s) {
 }
 
 - (NSString *)workParserApiKey {
-    return [[self defaults] stringForKey:kDAIWorkParserApiKeyKey] ?: @"";
+    return DAIKeychainLoadOrMigrate(kDAIWorkParserApiKeyKey, [self defaults]);
 }
 - (void)setWorkParserApiKey:(NSString *)key {
-    [[self defaults] setObject:DAITrim(key) forKey:kDAIWorkParserApiKeyKey];
+    DAIKeychainSave(kDAIWorkParserApiKeyKey, DAITrim(key), [self defaults]);
 }
 
 #pragma mark - v1.0.3 Live Room Local Gift Simulation
@@ -773,6 +873,10 @@ static NSString *DAISanitizeKey(NSString *s) {
     if (self.playbackFilterAds) c++;
     if (self.playbackFilterLive) c++;
     if (self.playbackLowLikesMin > 0) c++;
+    if (self.playbackHighestQuality) c++;
+    if (self.playbackCleanScreenEnabled) c++;
+    if (self.playbackBlockNowPlaying) c++;
+    if (self.playbackLongPressRate >= 1.25) c++;
     return c;
 }
 
@@ -872,11 +976,11 @@ static NSString *DAISanitizeKey(NSString *s) {
 }
 
 - (NSString *)geminiApiKey {
-    return [[self defaults] stringForKey:kDAIGeminiApiKeyKey] ?: @"";
+    return DAIKeychainLoadOrMigrate(kDAIGeminiApiKeyKey, [self defaults]);
 }
 
 - (void)setGeminiApiKey:(NSString *)geminiApiKey {
-    [[self defaults] setObject:DAISanitizeKey(geminiApiKey) forKey:kDAIGeminiApiKeyKey];
+    DAIKeychainSave(kDAIGeminiApiKeyKey, DAISanitizeKey(geminiApiKey), [self defaults]);
 }
 
 - (NSString *)geminiModel {
@@ -926,11 +1030,11 @@ static NSString *DAISanitizeKey(NSString *s) {
 }
 
 - (NSString *)gptApiKey {
-    return [[self defaults] stringForKey:kDAIGPTApiKeyKey] ?: @"";
+    return DAIKeychainLoadOrMigrate(kDAIGPTApiKeyKey, [self defaults]);
 }
 
 - (void)setGptApiKey:(NSString *)gptApiKey {
-    [[self defaults] setObject:DAISanitizeKey(gptApiKey) forKey:kDAIGPTApiKeyKey];
+    DAIKeychainSave(kDAIGPTApiKeyKey, DAISanitizeKey(gptApiKey), [self defaults]);
 }
 
 - (NSString *)gptModel {
@@ -963,11 +1067,11 @@ static NSString *DAISanitizeKey(NSString *s) {
 }
 
 - (NSString *)deepseekApiKey {
-    return [[self defaults] stringForKey:kDAIDeepSeekApiKeyKey] ?: @"";
+    return DAIKeychainLoadOrMigrate(kDAIDeepSeekApiKeyKey, [self defaults]);
 }
 
 - (void)setDeepseekApiKey:(NSString *)deepseekApiKey {
-    [[self defaults] setObject:DAISanitizeKey(deepseekApiKey) forKey:kDAIDeepSeekApiKeyKey];
+    DAIKeychainSave(kDAIDeepSeekApiKeyKey, DAISanitizeKey(deepseekApiKey), [self defaults]);
 }
 
 - (NSString *)deepseekModel {
@@ -1285,7 +1389,15 @@ static NSString *DAISanitizeKey(NSString *s) {
     while ([s hasSuffix:@"/"]) {
         s = [s substringToIndex:s.length - 1];
     }
-    if (s.length > 0 && ![s hasPrefix:@"http://"] && ![s hasPrefix:@"https://"]) {
+    if (s.length == 0) return s;
+    if ([s.lowercaseString hasPrefix:@"http://"]) {
+        NSURL *parsed = [NSURL URLWithString:s];
+        NSString *host = parsed.host.lowercaseString ?: @"";
+        BOOL isLocal = [host isEqualToString:@"localhost"] || [host isEqualToString:@"127.0.0.1"] || [host hasPrefix:@"192.168."] || [host hasPrefix:@"10."];
+        if (!isLocal) {
+            s = [@"https://" stringByAppendingString:[s substringFromIndex:7]];
+        }
+    } else if (![s.lowercaseString hasPrefix:@"https://"]) {
         s = [@"https://" stringByAppendingString:s];
     }
     return s;
@@ -1349,14 +1461,188 @@ static NSString *DAISanitizeKey(NSString *s) {
         [[self defaults] removeObjectForKey:k];
     }
     if (!keepKeys) {
-        [[self defaults] removeObjectForKey:kDAIGeminiApiKeyKey];
-        [[self defaults] removeObjectForKey:kDAIGPTApiKeyKey];
-        [[self defaults] removeObjectForKey:kDAIDeepSeekApiKeyKey];
+        self.geminiApiKey = @"";
+        self.gptApiKey = @"";
+        self.deepseekApiKey = @"";
     } else {
         self.geminiApiKey = gKey;
         self.gptApiKey = oKey;
         self.deepseekApiKey = dKey;
     }
+}
+
+#pragma mark - v1.2.0 New Feature Switches
+
+- (BOOL)playbackHighestQuality { return [[self defaults] boolForKey:kDAIPlaybackHighestQualityKey]; }
+- (void)setPlaybackHighestQuality:(BOOL)v { [[self defaults] setBool:v forKey:kDAIPlaybackHighestQualityKey]; }
+
+- (BOOL)playbackCleanScreenEnabled { return [[self defaults] boolForKey:kDAIPlaybackCleanScreenKey]; }
+- (void)setPlaybackCleanScreenEnabled:(BOOL)v { [[self defaults] setBool:v forKey:kDAIPlaybackCleanScreenKey]; }
+
+- (BOOL)playbackCleanKeepProgress {
+    if ([[self defaults] objectForKey:kDAIPlaybackCleanKeepProgKey] == nil) return YES;
+    return [[self defaults] boolForKey:kDAIPlaybackCleanKeepProgKey];
+}
+- (void)setPlaybackCleanKeepProgress:(BOOL)v { [[self defaults] setBool:v forKey:kDAIPlaybackCleanKeepProgKey]; }
+
+- (BOOL)playbackCleanShowOnPause {
+    if ([[self defaults] objectForKey:kDAIPlaybackCleanShowPauseKey] == nil) return YES;
+    return [[self defaults] boolForKey:kDAIPlaybackCleanShowPauseKey];
+}
+- (void)setPlaybackCleanShowOnPause:(BOOL)v { [[self defaults] setBool:v forKey:kDAIPlaybackCleanShowPauseKey]; }
+
+- (BOOL)playbackBlockNowPlaying { return [[self defaults] boolForKey:kDAIPlaybackBlockNowPlayKey]; }
+- (void)setPlaybackBlockNowPlaying:(BOOL)v { [[self defaults] setBool:v forKey:kDAIPlaybackBlockNowPlayKey]; }
+
+- (BOOL)authorFollowConfirmed { return [[self defaults] boolForKey:kDAIAuthorFollowConfirmedKey]; }
+- (void)setAuthorFollowConfirmed:(BOOL)v { [[self defaults] setBool:v forKey:kDAIAuthorFollowConfirmedKey]; }
+
+- (BOOL)privacyBlockReadReceipt { return [[self defaults] boolForKey:kDAIPrivacyBlockReadKey]; }
+- (void)setPrivacyBlockReadReceipt:(BOOL)v { [[self defaults] setBool:v forKey:kDAIPrivacyBlockReadKey]; }
+
+- (BOOL)privacyHideTypingStatus { return [[self defaults] boolForKey:kDAIPrivacyHideTypingKey]; }
+- (void)setPrivacyHideTypingStatus:(BOOL)v { [[self defaults] setBool:v forKey:kDAIPrivacyHideTypingKey]; }
+
+- (BOOL)commentCopyStripAt { return [[self defaults] boolForKey:kDAICommentCopyStripAtKey]; }
+- (void)setCommentCopyStripAt:(BOOL)v { [[self defaults] setBool:v forKey:kDAICommentCopyStripAtKey]; }
+
+- (BOOL)blockDouyinUpdateEnabled { return [[self defaults] boolForKey:kDAIBlockDouyinUpdateKey]; }
+- (void)setBlockDouyinUpdateEnabled:(BOOL)v { [[self defaults] setBool:v forKey:kDAIBlockDouyinUpdateKey]; }
+
+- (BOOL)directSaveNoWatermarkEnabled {
+    if ([[self defaults] objectForKey:kDAIDirectSaveNoWatermarkKey] == nil) return YES;
+    return [[self defaults] boolForKey:kDAIDirectSaveNoWatermarkKey];
+}
+- (void)setDirectSaveNoWatermarkEnabled:(BOOL)v { [[self defaults] setBool:v forKey:kDAIDirectSaveNoWatermarkKey]; }
+
+- (double)playbackLongPressRate {
+    double r = [[self defaults] doubleForKey:kDAIPlaybackLongPressRateKey];
+    return (r >= 1.25 && r <= 4.0) ? r : 0.0;
+}
+- (void)setPlaybackLongPressRate:(double)v {
+    double clamped = (v >= 1.25 && v <= 4.0) ? v : 0.0;
+    [[self defaults] setDouble:clamped forKey:kDAIPlaybackLongPressRateKey];
+}
+
+- (BOOL)commentMediaSaveEnabled {
+    if ([[self defaults] objectForKey:kDAICommentMediaSaveKey] == nil) return YES;
+    return [[self defaults] boolForKey:kDAICommentMediaSaveKey];
+}
+- (void)setCommentMediaSaveEnabled:(BOOL)v { [[self defaults] setBool:v forKey:kDAICommentMediaSaveKey]; }
+
+- (BOOL)jokerShowCloneButton {
+    if ([[self defaults] objectForKey:kDAIJokerShowCloneBtnKey] == nil) return YES;
+    return [[self defaults] boolForKey:kDAIJokerShowCloneBtnKey];
+}
+- (void)setJokerShowCloneButton:(BOOL)v { [[self defaults] setBool:v forKey:kDAIJokerShowCloneBtnKey]; }
+
+- (BOOL)bottomBarCleanerEnabled { return [[self defaults] boolForKey:kDAIBottomBarCleanerOnKey]; }
+- (void)setBottomBarCleanerEnabled:(BOOL)v { [[self defaults] setBool:v forKey:kDAIBottomBarCleanerOnKey]; }
+
+- (BOOL)bottomBarHideShop { return [[self defaults] boolForKey:kDAIBottomBarHideShopKey]; }
+- (void)setBottomBarHideShop:(BOOL)v { [[self defaults] setBool:v forKey:kDAIBottomBarHideShopKey]; }
+
+- (BOOL)bottomBarHideNearby { return [[self defaults] boolForKey:kDAIBottomBarHideNearbyKey]; }
+- (void)setBottomBarHideNearby:(BOOL)v { [[self defaults] setBool:v forKey:kDAIBottomBarHideNearbyKey]; }
+
+- (BOOL)bottomBarHideFriends { return [[self defaults] boolForKey:kDAIBottomBarHideFriendsKey]; }
+- (void)setBottomBarHideFriends:(BOOL)v { [[self defaults] setBool:v forKey:kDAIBottomBarHideFriendsKey]; }
+
+- (BOOL)bottomBarHideShootPlus { return [[self defaults] boolForKey:kDAIBottomBarHidePlusKey]; }
+- (void)setBottomBarHideShootPlus:(BOOL)v { [[self defaults] setBool:v forKey:kDAIBottomBarHidePlusKey]; }
+
+- (BOOL)bottomBarHideMessage { return [[self defaults] boolForKey:kDAIBottomBarHideMsgKey]; }
+- (void)setBottomBarHideMessage:(BOOL)v { [[self defaults] setBool:v forKey:kDAIBottomBarHideMsgKey]; }
+
+- (BOOL)bottomBarHideRedDot { return [[self defaults] boolForKey:kDAIBottomBarHideRedDotKey]; }
+- (void)setBottomBarHideRedDot:(BOOL)v { [[self defaults] setBool:v forKey:kDAIBottomBarHideRedDotKey]; }
+
+- (BOOL)liveCleanScreenEnabled { return [[self defaults] boolForKey:kDAILiveCleanScreenKey]; }
+- (void)setLiveCleanScreenEnabled:(BOOL)v { [[self defaults] setBool:v forKey:kDAILiveCleanScreenKey]; }
+
+- (BOOL)liveHideWidgetsEnabled { return [[self defaults] boolForKey:kDAILiveHideWidgetsKey]; }
+- (void)setLiveHideWidgetsEnabled:(BOOL)v { [[self defaults] setBool:v forKey:kDAILiveHideWidgetsKey]; }
+
+- (BOOL)liveHighestQualityEnabled { return [[self defaults] boolForKey:kDAILiveHighestQualityKey]; }
+- (void)setLiveHighestQualityEnabled:(BOOL)v { [[self defaults] setBool:v forKey:kDAILiveHighestQualityKey]; }
+
+#pragma mark - Config JSON Backup & Restore (Excludes Sensitive API Keys)
+
+static BOOL DAIIsBackupExcludedKey(NSString *k) {
+    NSString *low = k.lowercaseString;
+    if ([low containsString:@"api_key"] || [low containsString:@"apikey"] || [low containsString:@"token"]) return YES;
+    if ([low containsString:@"recall_archive"] || [low containsString:@"recall_content"]) return YES;
+    if ([low containsString:@"history_items"] || [low containsString:@"author_follow_confirmed"]) return YES;
+    return NO;
+}
+
+- (NSString *)exportSettingsJSONString {
+    NSDictionary<NSString *, id> *all = [[self defaults] dictionaryRepresentation];
+    NSMutableDictionary<NSString *, id> *prefs = [NSMutableDictionary dictionary];
+    for (NSString *k in all) {
+        if (![k hasPrefix:@"dai_"]) continue;
+        if (DAIIsBackupExcludedKey(k)) continue;
+        id val = all[k];
+        if ([val isKindOfClass:[NSString class]] ||
+            [val isKindOfClass:[NSNumber class]] ||
+            [val isKindOfClass:[NSArray class]] ||
+            [val isKindOfClass:[NSDictionary class]]) {
+            if ([NSJSONSerialization isValidJSONObject:@{@"v": val}]) {
+                prefs[k] = val;
+            }
+        }
+    }
+    NSDictionary *payload = @{
+        @"app": [DAIConfig pluginDisplayName],
+        @"version": [DAIConfig pluginVersion],
+        @"exportedAt": @((long long)[[NSDate date] timeIntervalSince1970]),
+        @"preferences": prefs
+    };
+    NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:NSJSONWritingPrettyPrinted error:nil];
+    return data ? ([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"{}") : @"{}";
+}
+
+- (BOOL)importSettingsFromJSONString:(NSString *)jsonString error:(NSError * _Nullable * _Nullable)outError {
+    if (![jsonString isKindOfClass:[NSString class]] || jsonString.length == 0) {
+        if (outError) {
+            *outError = [NSError errorWithDomain:@"DAIConfigBackup" code:1 userInfo:@{NSLocalizedDescriptionKey: @"导入内容为空"}];
+        }
+        return NO;
+    }
+    NSData *data = [jsonString dataUsingEncoding:NSUTF8StringEncoding];
+    NSError *parseErr = nil;
+    id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:&parseErr];
+    if (parseErr || ![obj isKindOfClass:[NSDictionary class]]) {
+        if (outError) {
+            *outError = parseErr ?: [NSError errorWithDomain:@"DAIConfigBackup" code:2 userInfo:@{NSLocalizedDescriptionKey: @"JSON 格式无效"}];
+        }
+        return NO;
+    }
+    NSDictionary *dict = (NSDictionary *)obj;
+    NSDictionary *prefs = [dict[@"preferences"] isKindOfClass:[NSDictionary class]] ? dict[@"preferences"] : dict;
+    NSUserDefaults *ud = [self defaults];
+    NSInteger imported = 0;
+    for (id rawKey in prefs) {
+        if (![rawKey isKindOfClass:[NSString class]]) continue;
+        NSString *k = (NSString *)rawKey;
+        if (![k hasPrefix:@"dai_"] || DAIIsBackupExcludedKey(k)) continue;
+        id val = prefs[k];
+        if ([val isKindOfClass:[NSString class]] ||
+            [val isKindOfClass:[NSNumber class]] ||
+            [val isKindOfClass:[NSArray class]] ||
+            [val isKindOfClass:[NSDictionary class]]) {
+            [ud setObject:val forKey:k];
+            imported++;
+        }
+    }
+    if (imported == 0) {
+        if (outError) {
+            *outError = [NSError errorWithDomain:@"DAIConfigBackup" code:3 userInfo:@{NSLocalizedDescriptionKey: @"未检测到有效的插件配置字段"}];
+        }
+        return NO;
+    }
+    [ud synchronize];
+    return YES;
 }
 
 #pragma mark - History

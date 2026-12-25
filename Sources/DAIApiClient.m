@@ -124,10 +124,8 @@
     }
 
     NSString *base = [DAIConfig normalizedGeminiRootURL:cfg.geminiBaseURL];
-    NSString *encodedKey = [cfg.geminiApiKey stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
     NSString *safeURL = [NSString stringWithFormat:@"%@/v1beta/models/%@:generateContent", base, cfg.geminiModel];
-    NSString *urlStr = [NSString stringWithFormat:@"%@?key=%@", safeURL, encodedKey];
-    NSURL *url = [NSURL URLWithString:urlStr];
+    NSURL *url = [NSURL URLWithString:safeURL];
     if (!url) {
         completion(NO, [NSString stringWithFormat:@"⚠️ Gemini Base URL 格式无效：%@", base]);
         return;
@@ -168,6 +166,7 @@
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
     req.HTTPMethod = @"POST";
     [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    [req setValue:cfg.geminiApiKey forHTTPHeaderField:@"x-goog-api-key"];
     req.HTTPBody = bodyData;
 
     [[session dataTaskWithRequest:req completionHandler:^(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error) {

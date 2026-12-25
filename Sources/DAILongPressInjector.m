@@ -1,5 +1,8 @@
 #import "DAILongPressInjector.h"
+#import "DAIAuthorGate.h"
 #import "DAISafeHook.h"
+#import "DAIDiagnosticLog.h"
+#import "DAIPlaybackEnhance.h"
 #import "DAITheme.h"
 #import "DAIConfig.h"
 #import "DAIVideoExtractor.h"
@@ -20,7 +23,8 @@ typedef NS_ENUM(NSInteger, DAILongPressActionType) {
     DAILongPressActionMediaSaver = 2,
     DAILongPressActionRecognizeMusic = 3,
     DAILongPressActionAIAnalyze = 4,
-    DAILongPressActionOpenHub = 5
+    DAILongPressActionCleanScreen = 5,
+    DAILongPressActionOpenHub = 6
 };
 
 #pragma mark - Helper: Run AI Analysis Directly (Works Even With Floating Ball Off)
@@ -84,6 +88,7 @@ static void DAILPTriggerAIAnalysisDirectly(void) {
         @{@"type": @(DAILongPressActionMediaSaver),     @"icon": @"arrow.down.circle.fill",        @"title": @"无水印保存", @"sub": @"视频/图集/原声/头像", @"color": [DAITheme emeraldAccent]},
         @{@"type": @(DAILongPressActionRecognizeMusic), @"icon": @"music.note",                    @"title": @"一键识曲",   @"sub": @"Shazam 声纹识曲",     @"color": [UIColor colorWithRed:0.98 green:0.45 blue:0.65 alpha:1.0]},
         @{@"type": @(DAILongPressActionAIAnalyze),      @"icon": @"sparkles",                      @"title": @"AI 分析",    @"sub": @"生成视频笔记",        @"color": [DAITheme amberLightText]},
+        @{@"type": @(DAILongPressActionCleanScreen),    @"icon": @"sparkles.tv.fill",              @"title": @"一键清屏",   @"sub": ([DAIConfig shared].playbackCleanScreenEnabled ? @"当前：已清屏" : @"隐藏右侧与文案"), @"color": [UIColor systemTealColor]},
         @{@"type": @(DAILongPressActionOpenHub),        @"icon": @"slider.horizontal.3",           @"title": @"打开助手",   @"sub": [NSString stringWithFormat:@"v%@", [DAIConfig pluginVersion]], @"color": [DAITheme primaryText]}
     ];
 
@@ -238,6 +243,10 @@ static BOOL DAILPTryNativePanelDismiss(id target, void (^onDone)(void)) {
         DAILPResetDouyinLongPressStateFlags();
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.24 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             DAILPResetDouyinLongPressStateFlags();
+            if (![DAIAuthorGate isUnlocked]) {
+                [DAIAuthorGate presentLockAlertFromViewController:nil];
+                return;
+            }
             switch (act) {
                 case DAILongPressActionWorkData:
                     [DAIWorkInspector presentForCurrentVideo];
@@ -250,6 +259,10 @@ static BOOL DAILPTryNativePanelDismiss(id target, void (^onDone)(void)) {
                     break;
                 case DAILongPressActionAIAnalyze:
                     DAILPTriggerAIAnalysisDirectly();
+                    break;
+                case DAILongPressActionCleanScreen:
+                    [DAIConfig shared].playbackCleanScreenEnabled = ![DAIConfig shared].playbackCleanScreenEnabled;
+                    [DAIPlaybackEnhance syncLiveUIWithConfig];
                     break;
                 case DAILongPressActionOpenHub:
                     [DAISettingsController presentFromTopViewController];
@@ -371,6 +384,12 @@ static void DAILPInjectIntoTableView(UITableView *tv, UIViewController *panelVC)
 
 #pragma mark - Hooks
 
+static void DAI_Hook_LP_ViewDidLoad(id self, SEL _cmd) {
+    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
+    if (orig) ((void (*)(id, SEL))orig)(self, _cmd);
+    [DAILongPressInjector attachToPanelIfNeeded:(UIViewController *)self];
+}
+
 static void DAI_Hook_LP_ViewWillAppear(id self, SEL _cmd, BOOL animated) {
     IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
     if (orig) ((void (*)(id, SEL, BOOL))orig)(self, _cmd, animated);
@@ -389,14 +408,17 @@ static void DAI_Hook_LP_ViewDidAppear(id self, SEL _cmd, BOOL animated) {
     if (gDAILongPressInstalled) return;
     gDAILongPressInstalled = YES;
 
+    NSInteger hooked = 0;
     for (NSString *clsName in @[@"AWELongPressPanelTableViewController",
                                 @"AWELongPressPanelViewController",
                                 @"AWELongPressPanelContainerViewController"]) {
         Class cls = NSClassFromString(clsName);
         if (!cls) continue;
-        DAISafeSwizzle(cls, @selector(viewWillAppear:), NO, 'v', "B", (IMP)DAI_Hook_LP_ViewWillAppear);
-        DAISafeSwizzle(cls, @selector(viewDidAppear:), NO, 'v', "B", (IMP)DAI_Hook_LP_ViewDidAppear);
+        if (DAISafeSwizzleAllowInherited(cls, @selector(viewDidLoad), NO, 'v', "", (IMP)DAI_Hook_LP_ViewDidLoad)) hooked++;
+        if (DAISafeSwizzleAllowInherited(cls, @selector(viewWillAppear:), NO, 'v', "B", (IMP)DAI_Hook_LP_ViewWillAppear)) hooked++;
+        if (DAISafeSwizzleAllowInherited(cls, @selector(viewDidAppear:), NO, 'v', "B", (IMP)DAI_Hook_LP_ViewDidAppear)) hooked++;
     }
+    [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"长按快捷卡片挂载完成（命中 %ld 项）", (long)hooked]];
 }
 
 + (void)attachToPanelIfNeeded:(UIViewController *)vc {

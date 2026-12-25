@@ -1,21 +1,41 @@
 #import "DAITheme.h"
+#import "DAIConfig.h"
+#import <objc/message.h>
+
+static const NSInteger kDAIGlassBackdropTag = 0x51444E42; // 'QDNB'
+
+static UIVisualEffect *DAIThemeBackdropEffect(void) {
+    Class glassCls = NSClassFromString(@"UIGlassEffect");
+    if (glassCls) {
+        @try {
+            SEL selStyle = NSSelectorFromString(@"effectWithStyle:");
+            if ([glassCls respondsToSelector:selStyle]) {
+                id eff = ((id (*)(id, SEL, NSInteger))objc_msgSend)(glassCls, selStyle, 0);
+                if ([eff isKindOfClass:[UIVisualEffect class]]) {
+                    return (UIVisualEffect *)eff;
+                }
+            }
+        } @catch (__unused NSException *e) {}
+    }
+    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
+}
 
 @implementation DAITheme
 
 + (UIColor *)canvasBg {
-    return [UIColor colorWithRed:0.067 green:0.071 blue:0.090 alpha:1.0]; // #111217
+    return [UIColor colorWithRed:0.055 green:0.063 blue:0.090 alpha:0.46];
 }
 
 + (UIColor *)cardBg {
-    return [UIColor colorWithRed:0.110 green:0.118 blue:0.149 alpha:1.0]; // #1C1E26
+    return [UIColor colorWithWhite:1.0 alpha:0.10];
 }
 
 + (UIColor *)cardHighlightBg {
-    return [UIColor colorWithRed:0.155 green:0.165 blue:0.212 alpha:1.0]; // #272A36
+    return [UIColor colorWithWhite:1.0 alpha:0.19];
 }
 
 + (UIColor *)cardBorder {
-    return [UIColor colorWithWhite:1.0 alpha:0.08];
+    return [UIColor colorWithWhite:1.0 alpha:0.18];
 }
 
 + (UIColor *)amberAccent {
@@ -23,55 +43,93 @@
 }
 
 + (UIColor *)amberSoftBg {
-    return [UIColor colorWithRed:0.961 green:0.620 blue:0.043 alpha:0.16];
+    return [UIColor colorWithRed:0.961 green:0.620 blue:0.043 alpha:0.20];
 }
 
 + (UIColor *)amberLightText {
-    return [UIColor colorWithRed:0.988 green:0.827 blue:0.302 alpha:1.0]; // #FCD34D
+    return [UIColor colorWithRed:0.988 green:0.847 blue:0.360 alpha:1.0]; // #FCD34D
 }
 
 + (UIColor *)primaryText {
-    return [UIColor colorWithRed:0.973 green:0.980 blue:0.988 alpha:1.0]; // #F8FAFC
+    return [UIColor colorWithRed:0.985 green:0.990 blue:1.000 alpha:1.0];
 }
 
 + (UIColor *)secondaryText {
-    return [UIColor colorWithRed:0.580 green:0.639 blue:0.722 alpha:1.0]; // #94A3B8
+    return [UIColor colorWithRed:0.780 green:0.825 blue:0.890 alpha:0.88];
 }
 
 + (UIColor *)emeraldAccent {
-    return [UIColor colorWithRed:0.063 green:0.725 blue:0.506 alpha:1.0]; // #10B981
+    return [UIColor colorWithRed:0.090 green:0.800 blue:0.560 alpha:1.0];
 }
 
 + (UIColor *)coralDanger {
-    return [UIColor colorWithRed:0.957 green:0.247 blue:0.369 alpha:1.0]; // #F43F5E
+    return [UIColor colorWithRed:0.980 green:0.310 blue:0.420 alpha:1.0];
+}
+
++ (void)attachGlassBackdropToView:(UIView *)container {
+    if (!container) return;
+    if ([container viewWithTag:kDAIGlassBackdropTag]) return;
+
+    UIView *wrap = [[UIView alloc] initWithFrame:container.bounds];
+    wrap.tag = kDAIGlassBackdropTag;
+    wrap.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    wrap.userInteractionEnabled = NO;
+    wrap.backgroundColor = [UIColor clearColor];
+
+    UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:DAIThemeBackdropEffect()];
+    blur.frame = wrap.bounds;
+    blur.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [wrap addSubview:blur];
+
+    UIView *tintVeil = [[UIView alloc] initWithFrame:wrap.bounds];
+    tintVeil.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    tintVeil.backgroundColor = [UIColor colorWithRed:0.045 green:0.055 blue:0.085 alpha:0.56];
+    [wrap addSubview:tintVeil];
+
+    [container insertSubview:wrap atIndex:0];
+}
+
++ (void)applyLiquidGlassBackdropToNavigationController:(nullable UINavigationController *)nav {
+    if (!nav) return;
+    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    nav.view.backgroundColor = [UIColor clearColor];
+    [self attachGlassBackdropToView:nav.view];
+
+    UINavigationBarAppearance *app = [[UINavigationBarAppearance alloc] init];
+    [app configureWithTransparentBackground];
+    app.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
+    app.backgroundColor = [UIColor colorWithRed:0.06 green:0.07 blue:0.10 alpha:0.30];
+    app.shadowColor = [UIColor colorWithWhite:1.0 alpha:0.12];
+    app.titleTextAttributes = @{
+        NSForegroundColorAttributeName: [self primaryText],
+        NSFontAttributeName: [UIFont boldSystemFontOfSize:17.0]
+    };
+    nav.navigationBar.standardAppearance = app;
+    nav.navigationBar.scrollEdgeAppearance = app;
+    nav.navigationBar.compactAppearance = app;
+    nav.navigationBar.translucent = YES;
+    nav.navigationBar.tintColor = [self amberAccent];
 }
 
 + (void)applyAmberStyleToViewController:(UIViewController *)vc {
     if (!vc) return;
     vc.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    vc.view.backgroundColor = [self canvasBg];
 
     UINavigationController *nav = vc.navigationController;
     if (nav) {
-        nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-        UINavigationBarAppearance *app = [[UINavigationBarAppearance alloc] init];
-        [app configureWithOpaqueBackground];
-        app.backgroundColor = [self canvasBg];
-        app.shadowColor = [UIColor colorWithWhite:1.0 alpha:0.06];
-        app.titleTextAttributes = @{
-            NSForegroundColorAttributeName: [self primaryText],
-            NSFontAttributeName: [UIFont boldSystemFontOfSize:17.0]
-        };
-        nav.navigationBar.standardAppearance = app;
-        nav.navigationBar.scrollEdgeAppearance = app;
-        nav.navigationBar.tintColor = [self amberAccent];
+        [self applyLiquidGlassBackdropToNavigationController:nav];
+        vc.view.backgroundColor = [UIColor clearColor];
+    } else {
+        vc.view.backgroundColor = [UIColor clearColor];
+        [self attachGlassBackdropToView:vc.view];
     }
 }
 
 + (void)applyAmberStyleToTableView:(UITableView *)tableView {
     if (!tableView) return;
-    tableView.backgroundColor = [self canvasBg];
-    tableView.separatorColor = [UIColor colorWithWhite:1.0 alpha:0.07];
+    tableView.backgroundColor = [UIColor clearColor];
+    tableView.backgroundView = nil;
+    tableView.separatorColor = [UIColor colorWithWhite:1.0 alpha:0.12];
     tableView.tintColor = [self amberAccent];
 }
 
@@ -90,7 +148,7 @@
     UISwitch *sw = [[UISwitch alloc] init];
     sw.on = isOn;
     sw.onTintColor = [self amberAccent];
-    sw.tintColor = [UIColor colorWithWhite:1.0 alpha:0.18];
+    sw.tintColor = [UIColor colorWithWhite:1.0 alpha:0.22];
     [sw addTarget:target action:action forControlEvents:UIControlEventValueChanged];
     return sw;
 }
@@ -115,8 +173,8 @@
     card.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     card.backgroundColor = [self cardBg];
     card.layer.cornerRadius = 18.0;
-    card.layer.borderWidth = 1.0;
-    card.layer.borderColor = [UIColor colorWithRed:0.961 green:0.620 blue:0.043 alpha:0.35].CGColor;
+    card.layer.borderWidth = 0.8;
+    card.layer.borderColor = [self cardBorder].CGColor;
     card.clipsToBounds = YES;
     [wrap addSubview:card];
 
@@ -125,15 +183,15 @@
     accentBar.layer.cornerRadius = 2.25;
     [card addSubview:accentBar];
 
-    UILabel *titleLbl = [[UILabel alloc] initWithFrame:CGRectMake(30.0, 15.0, 166.0, 26.0)];
-    titleLbl.text = @"🐯 虎渐渐抖音助手";
+    UILabel *titleLbl = [[UILabel alloc] initWithFrame:CGRectMake(30.0, 15.0, 180.0, 26.0)];
+    titleLbl.text = [NSString stringWithFormat:@"✦ %@", [DAIConfig pluginDisplayName]];
     titleLbl.font = [UIFont boldSystemFontOfSize:19.0];
     titleLbl.textColor = [self primaryText];
     [titleLbl sizeToFit];
     [card addSubview:titleLbl];
 
     UILabel *badge = [[UILabel alloc] init];
-    badge.text = [NSString stringWithFormat:@" %@ · 琥珀版 ", versionText ?: @"v1.0.2"];
+    badge.text = [NSString stringWithFormat:@" %@ · 液态版 ", versionText ?: @"v1.0.1"];
     badge.font = [UIFont boldSystemFontOfSize:11.0];
     badge.textColor = [self amberLightText];
     badge.backgroundColor = [self amberSoftBg];
@@ -147,19 +205,19 @@
 
     UILabel *subLbl = [[UILabel alloc] initWithFrame:CGRectMake(30.0, 46.0, cardW - 44.0, 18.0)];
     subLbl.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    subLbl.text = @"温暖活力琥珀面板 · 全原创适配抖音 40.6.0 · 严格 ABI 防崩";
+    subLbl.text = @"全域液态玻璃半透明界面 · 适配抖音 41.6.0 · 零越狱依赖";
     subLbl.font = [UIFont systemFontOfSize:11.8];
     subLbl.textColor = [self secondaryText];
     [card addSubview:subLbl];
 
-    NSArray<NSString *> *usePills = (pills.count > 0) ? pills : @[@"播放增强", @"防误触", @"悬浮球", @"伪装主页"];
+    NSArray<NSString *> *usePills = (pills.count > 0) ? pills : @[@"液态玻璃", @"无水印下载", @"防撤回", @"伪装主页"];
     CGFloat px = 30.0;
     for (NSString *p in usePills) {
         UILabel *pl = [[UILabel alloc] init];
         pl.text = [NSString stringWithFormat:@" %@ ", p];
         pl.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
         pl.textColor = [self primaryText];
-        pl.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.08];
+        pl.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
         pl.layer.cornerRadius = 10.0;
         pl.clipsToBounds = YES;
         pl.textAlignment = NSTextAlignmentCenter;
