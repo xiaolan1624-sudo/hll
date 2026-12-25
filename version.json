@@ -1,0 +1,6 @@
+{
+  "version": "1.0.2",
+  "url": "https://wwanz.lanzoul.com/b0kpi2acd",
+  "passcode": "8nph",
+  "notes": "• 新增：打开评论区自动暂停视频（关闭自动恢复）\n• 修复：无水印保存视频/图集失败与权限误判\n• 修复：顶栏移除生效时机与 RootHide 启动卡顿\n• 优化：版本更新检测新增多线路兜底与推送稳定性"
+}
