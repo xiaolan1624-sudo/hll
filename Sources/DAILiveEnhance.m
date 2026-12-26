@@ -13,6 +13,11 @@ static NSMutableArray<NSString *> *gDAILiveEnhanceLogs = nil;
 static NSHashTable<UIView *> *gDAILiveInteractionRoots = nil;
 static const char kDAILiveHiddenByUsKey = 0;
 
+static BOOL DAILiveFlag(NSString *key, BOOL legacyValue) {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    return [defaults objectForKey:key] ? [defaults boolForKey:key] : legacyValue;
+}
+
 static void DAILiveLogNode(NSString *group, NSString *clsName, NSString *selName, BOOL ok) {
     if (!gDAILiveEnhanceLogs) gDAILiveEnhanceLogs = [NSMutableArray array];
     [gDAILiveEnhanceLogs addObject:[NSString stringWithFormat:@"%@ [%@] %@.%@", ok ? @"✅" : @"⚪", group, clsName, selName]];
@@ -34,17 +39,17 @@ static BOOL DAILiveViewContainsPlayerSurface(UIView *v, NSInteger depth) {
 
 static BOOL DAILiveClassMatchesEnabledWidget(NSString *clsName, DAIConfig *cfg) {
     NSString *low = clsName.lowercaseString;
-    if (cfg.liveHideShoppingCartEnabled) {
+    if (DAILiveFlag(@"qdn_live_hide_shop_card", cfg.liveHideShoppingCartEnabled)) {
         for (NSString *kw in @[@"shoppingcart", @"shopping_cart", @"ecomcart", @"shopcart", @"goodsbasket"]) {
             if ([low containsString:kw]) return YES;
         }
     }
-    if (cfg.liveHideRedEnvelopeEnabled) {
+    if (DAILiveFlag(@"qdn_live_hide_lucky_box", cfg.liveHideRedEnvelopeEnabled)) {
         for (NSString *kw in @[@"luckybox", @"redpacket", @"redenvelope", @"red_envelope", @"lotterygift"]) {
             if ([low containsString:kw]) return YES;
         }
     }
-    if (cfg.liveHideHourRankBannerEnabled) {
+    if (DAILiveFlag(@"qdn_live_hide_rank_banner", cfg.liveHideHourRankBannerEnabled)) {
         for (NSString *kw in @[@"hourrank", @"hour_rank", @"activitybanner", @"taskbanner"]) {
             if ([low containsString:kw]) return YES;
         }
@@ -136,7 +141,7 @@ static NSString *DAILivePickHighestQualityKey(id target) {
 static void DAI_Hook_LiveQualitySet(id self, SEL _cmd, id qualityKey) {
     IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
     if (!orig) return;
-    if ([DAIConfig shared].liveHighestQualityEnabled && [DAIAuthorGate isUnlocked]) {
+    if (DAILiveFlag(@"qdn_live_auto_highest_quality", [DAIConfig shared].liveHighestQualityEnabled) && [DAIAuthorGate isUnlocked]) {
         NSString *best = DAILivePickHighestQualityKey(self);
         if (best.length > 0 && [qualityKey isKindOfClass:[NSString class]] && ![(NSString *)qualityKey isEqualToString:best]) {
             ((void (*)(id, SEL, id))orig)(self, _cmd, best);
@@ -149,7 +154,7 @@ static void DAI_Hook_LiveQualitySet(id self, SEL _cmd, id qualityKey) {
 static id DAI_Hook_LiveDefaultQualityGet(id self, SEL _cmd) {
     IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
     id raw = orig ? ((id (*)(id, SEL))orig)(self, _cmd) : nil;
-    if ([DAIConfig shared].liveHighestQualityEnabled && [DAIAuthorGate isUnlocked]) {
+    if (DAILiveFlag(@"qdn_live_auto_highest_quality", [DAIConfig shared].liveHighestQualityEnabled) && [DAIAuthorGate isUnlocked]) {
         NSString *best = DAILivePickHighestQualityKey(self);
         if (best.length > 0) return best;
     }
@@ -189,7 +194,7 @@ static NSInteger DAILiveResolutionScore(id item) {
 static void DAI_Hook_LiveResolutionItemsSet(id self, SEL _cmd, id items) {
     IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
     if (!orig) return;
-    if ([DAIConfig shared].liveHighestQualityEnabled && [DAIAuthorGate isUnlocked] && [items isKindOfClass:[NSArray class]]) {
+    if (DAILiveFlag(@"qdn_live_auto_highest_quality", [DAIConfig shared].liveHighestQualityEnabled) && [DAIAuthorGate isUnlocked] && [items isKindOfClass:[NSArray class]]) {
         NSArray *sorted = [(NSArray *)items sortedArrayUsingComparator:^NSComparisonResult(id a, id b) {
             NSInteger sa = DAILiveResolutionScore(a), sb = DAILiveResolutionScore(b);
             if (sa > sb) return NSOrderedAscending;
@@ -249,19 +254,19 @@ static void DAI_Hook_LiveResolutionItemsSet(id self, SEL _cmd, id items) {
         if (indexPath.row == 0) {
             cell.textLabel.text = @"屏蔽直播购物车";
             cell.detailTextLabel.text = @"隐藏匹配到的商品购物车浮层";
-            cell.accessoryView = [DAITheme amberSwitchOn:cfg.liveHideShoppingCartEnabled target:self action:@selector(toggleShoppingCart:)];
+            cell.accessoryView = [DAITheme amberSwitchOn:DAILiveFlag(@"qdn_live_hide_shop_card", cfg.liveHideShoppingCartEnabled) target:self action:@selector(toggleShoppingCart:)];
         } else if (indexPath.row == 1) {
             cell.textLabel.text = @"屏蔽福袋与红包";
             cell.detailTextLabel.text = @"隐藏匹配到的抽奖、福袋与红包浮层";
-            cell.accessoryView = [DAITheme amberSwitchOn:cfg.liveHideRedEnvelopeEnabled target:self action:@selector(toggleRedEnvelope:)];
+            cell.accessoryView = [DAITheme amberSwitchOn:DAILiveFlag(@"qdn_live_hide_lucky_box", cfg.liveHideRedEnvelopeEnabled) target:self action:@selector(toggleRedEnvelope:)];
         } else if (indexPath.row == 2) {
             cell.textLabel.text = @"屏蔽小时榜活动横幅";
             cell.detailTextLabel.text = @"隐藏匹配到的小时榜和活动横幅";
-            cell.accessoryView = [DAITheme amberSwitchOn:cfg.liveHideHourRankBannerEnabled target:self action:@selector(toggleHourRank:)];
+            cell.accessoryView = [DAITheme amberSwitchOn:DAILiveFlag(@"qdn_live_hide_rank_banner", cfg.liveHideHourRankBannerEnabled) target:self action:@selector(toggleHourRank:)];
         } else {
             cell.textLabel.text = @"直播间自动最高画质（原画/蓝光）";
             cell.detailTextLabel.text = @"进直播间优先切至最高清晰度档位";
-            cell.accessoryView = [DAITheme amberSwitchOn:cfg.liveHighestQualityEnabled target:self action:@selector(toggleQuality:)];
+            cell.accessoryView = [DAITheme amberSwitchOn:DAILiveFlag(@"qdn_live_auto_highest_quality", cfg.liveHighestQualityEnabled) target:self action:@selector(toggleQuality:)];
         }
         return cell;
     }
@@ -272,10 +277,10 @@ static void DAI_Hook_LiveResolutionItemsSet(id self, SEL _cmd, id items) {
     return cell;
 }
 
-- (void)toggleShoppingCart:(UISwitch *)sw { [DAIConfig shared].liveHideShoppingCartEnabled = sw.on; [DAILiveEnhance syncLiveUIWithConfig]; }
-- (void)toggleRedEnvelope:(UISwitch *)sw { [DAIConfig shared].liveHideRedEnvelopeEnabled = sw.on; [DAILiveEnhance syncLiveUIWithConfig]; }
-- (void)toggleHourRank:(UISwitch *)sw { [DAIConfig shared].liveHideHourRankBannerEnabled = sw.on; [DAILiveEnhance syncLiveUIWithConfig]; }
-- (void)toggleQuality:(UISwitch *)sw { [DAIConfig shared].liveHighestQualityEnabled = sw.on; }
+- (void)toggleShoppingCart:(UISwitch *)sw { [[NSUserDefaults standardUserDefaults] setBool:sw.on forKey:@"qdn_live_hide_shop_card"]; [DAILiveEnhance syncLiveUIWithConfig]; }
+- (void)toggleRedEnvelope:(UISwitch *)sw { [[NSUserDefaults standardUserDefaults] setBool:sw.on forKey:@"qdn_live_hide_lucky_box"]; [DAILiveEnhance syncLiveUIWithConfig]; }
+- (void)toggleHourRank:(UISwitch *)sw { [[NSUserDefaults standardUserDefaults] setBool:sw.on forKey:@"qdn_live_hide_rank_banner"]; [DAILiveEnhance syncLiveUIWithConfig]; }
+- (void)toggleQuality:(UISwitch *)sw { [[NSUserDefaults standardUserDefaults] setBool:sw.on forKey:@"qdn_live_auto_highest_quality"]; }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
@@ -311,12 +316,12 @@ static void DAI_Hook_LiveResolutionItemsSet(id self, SEL _cmd, id items) {
                                @"HTSLiveAudienceViewController"]) {
         Class cls = NSClassFromString(vcName);
         if (!cls) {
-            DAILiveLogNode(@"直播清屏/挂件", vcName, @"(class)", NO);
+            DAILiveLogNode(@"直播挂件", vcName, @"(class)", NO);
             continue;
         }
         BOOL ok = (DAISafeSwizzleAllowInherited(cls, @selector(viewDidLayoutSubviews), NO, 'v', "", (IMP)DAI_Hook_LiveVCViewDidLayout) != NULL);
         if (ok) hitCount++;
-        DAILiveLogNode(@"直播清屏/挂件", vcName, @"viewDidLayoutSubviews", ok);
+        DAILiveLogNode(@"直播挂件", vcName, @"viewDidLayoutSubviews", ok);
     }
 
     for (NSString *vName in @[@"IESLiveContainerView", @"IESLiveShortTouchAreaView"]) {
@@ -331,7 +336,7 @@ static void DAI_Hook_LiveResolutionItemsSet(id self, SEL _cmd, id items) {
     }
 
     // 2. Live room auto highest quality
-    for (NSString *pName in @[@"IESLiveStreamPlayer", @"IESLivePlayerController", @"IESLiveStreamPlayerModel", @"IESLiveResolutionManager"]) {
+        for (NSString *pName in @[@"IESLiveStreamPlayer", @"IESLivePlayerController", @"IESLiveStreamPlayerModel", @"IESLiveResolutionManager", @"IESLivePlaybackResolutionStateUtil"]) {
         Class cls = NSClassFromString(pName);
         if (!cls) {
             DAILiveLogNode(@"直播原画", pName, @"(class)", NO);
@@ -372,10 +377,10 @@ static void DAI_Hook_LiveResolutionItemsSet(id self, SEL _cmd, id items) {
 + (NSString *)summaryTextForCurrentConfig {
     DAIConfig *cfg = [DAIConfig shared];
     NSMutableArray *on = [NSMutableArray array];
-    if (cfg.liveHideShoppingCartEnabled) [on addObject:@"屏蔽购物车"];
-    if (cfg.liveHideRedEnvelopeEnabled) [on addObject:@"屏蔽福袋红包"];
-    if (cfg.liveHideHourRankBannerEnabled) [on addObject:@"屏蔽小时榜横幅"];
-    if (cfg.liveHighestQualityEnabled) [on addObject:@"自动原画"];
+    if (DAILiveFlag(@"qdn_live_hide_shop_card", cfg.liveHideShoppingCartEnabled)) [on addObject:@"屏蔽购物车"];
+    if (DAILiveFlag(@"qdn_live_hide_lucky_box", cfg.liveHideRedEnvelopeEnabled)) [on addObject:@"屏蔽福袋红包"];
+    if (DAILiveFlag(@"qdn_live_hide_rank_banner", cfg.liveHideHourRankBannerEnabled)) [on addObject:@"屏蔽小时榜横幅"];
+    if (DAILiveFlag(@"qdn_live_auto_highest_quality", cfg.liveHighestQualityEnabled)) [on addObject:@"自动原画"];
     return on.count > 0 ? [NSString stringWithFormat:@"已开启：%@", [on componentsJoinedByString:@" · "]] : @"未开启 · 聊天公屏保持可见";
 }
 

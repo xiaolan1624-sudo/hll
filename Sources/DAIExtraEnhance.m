@@ -83,10 +83,42 @@ static void DAI_Hook_BlockReadReceiptVoid2(id self, SEL _cmd, id arg1, id arg2) 
     if (orig) ((void (*)(id, SEL, id, id))orig)(self, _cmd, arg1, arg2);
 }
 
-static void DAI_Hook_BlockReadReceiptMode(id self, SEL _cmd, NSInteger mode, id completion) {
-    if ([DAIConfig shared].privacyBlockReadReceipt) return;
-    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
-    if (orig) ((void (*)(id, SEL, NSInteger, id))orig)(self, _cmd, mode, completion);
+static BOOL DAIExtraInstallReadReceiptModeHook(Class cls) {
+    SEL selector = NSSelectorFromString(@"markAllMessagesAsReadWithMode:completion:");
+    Method method = class_getInstanceMethod(cls, selector);
+    if (!method || method_getNumberOfArguments(method) != 4) return NO;
+    char ret[16] = {0}, modeType[16] = {0}, completionType[16] = {0};
+    method_getReturnType(method, ret, sizeof(ret));
+    method_getArgumentType(method, 2, modeType, sizeof(modeType));
+    method_getArgumentType(method, 3, completionType, sizeof(completionType));
+    if (ret[0] != 'v' || (completionType[0] != '@' && completionType[0] != '#')) return NO;
+    char modeCode = modeType[0];
+    __block IMP original = NULL;
+    IMP replacement = NULL;
+    if (modeCode == 'q' || modeCode == 'Q' || modeCode == 'l' || modeCode == 'L') {
+        replacement = imp_implementationWithBlock(^(id self, NSInteger mode, id completion) {
+            if ([DAIConfig shared].privacyBlockReadReceipt) return;
+            if (original) ((void (*)(id, SEL, NSInteger, id))original)(self, selector, mode, completion);
+        });
+    } else if (modeCode == 'i' || modeCode == 'I' || modeCode == 's' || modeCode == 'S') {
+        replacement = imp_implementationWithBlock(^(id self, int mode, id completion) {
+            if ([DAIConfig shared].privacyBlockReadReceipt) return;
+            if (original) ((void (*)(id, SEL, int, id))original)(self, selector, mode, completion);
+        });
+    } else if (modeCode == 'B' || modeCode == 'c' || modeCode == 'C') {
+        replacement = imp_implementationWithBlock(^(id self, BOOL mode, id completion) {
+            if ([DAIConfig shared].privacyBlockReadReceipt) return;
+            if (original) ((void (*)(id, SEL, BOOL, id))original)(self, selector, mode, completion);
+        });
+    } else {
+        return NO;
+    }
+    IMP prior = DAISafeSwizzleAllowInherited(cls, selector, NO, 'v', modeCode == 'B' || modeCode == 'c' || modeCode == 'C' ? "B@" : "q@", replacement);
+    if (prior) original = prior; else imp_removeBlock(replacement);
+    if (prior) {
+        [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"TIMXOConversation 读回执 mode ABI：%@ (%s)", NSStringFromClass(cls), method_getTypeEncoding(method) ?: "?"]];
+    }
+    return prior != NULL;
 }
 
 static void DAI_Hook_BlockTypingVoid0(id self, SEL _cmd) {
@@ -434,7 +466,7 @@ static void DAI_Hook_CommentMediaVCAppear(id self, SEL _cmd, BOOL animated) {
         if (ok1) hitCount++;
         DAIExtraLogNode(@"防已读", clsName, @"markAllMessagesAsReadWithCompletion:", ok1, nil);
 
-        BOOL ok2 = (DAISafeSwizzleAllowInherited(cls, NSSelectorFromString(@"markAllMessagesAsReadWithMode:completion:"), NO, 'v', "q@", (IMP)DAI_Hook_BlockReadReceiptMode) != NULL);
+        BOOL ok2 = DAIExtraInstallReadReceiptModeHook(cls);
         if (ok2) hitCount++;
         DAIExtraLogNode(@"防已读", clsName, @"markAllMessagesAsReadWithMode:completion:", ok2, nil);
     }

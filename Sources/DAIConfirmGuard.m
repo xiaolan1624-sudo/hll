@@ -274,35 +274,10 @@ static void DAICGInstallConfirmHooks(void) {
             }
             if (origSend) ((void (*)(id, SEL, SEL, id, id))origSend)(selfObj, sSend, action, target, event);
         });
-        IMP actual = DAISafeSwizzle(ctrlCls, sSend, NO, 'v', ":@@", replSend);
-        if (actual) { origSend = actual; DAICGLogHook(@"UIControl", @"sendAction:to:forEvent:", YES, @"(全局按钮防误触)"); }
-        else {
-            // DAISafeHook.m checks ':' selector code — fallback manual safe swizzle if ':' not in DAITypeMatchesCode
-            imp_removeBlock(replSend);
-            IMP directRepl = imp_implementationWithBlock(^(UIControl *selfObj, SEL action, id target, UIEvent *event) {
-                if (!gDAIConfirmBypassing && [DAIConfirmGuard hasAnyConfirmEnabled]) {
-                    DAIConfirmKind kind = DAICGClassifyControlTap(selfObj, action, target);
-                    if (kind != DAIConfirmKindNone && DAICGIsKindEnabled(kind)) {
-                        DAICGRecordTapTrace([NSString stringWithFormat:@"[拦截:%ld] %@ -> %@.%@",
-                                             (long)kind, NSStringFromClass([selfObj class]),
-                                             target ? NSStringFromClass([target class]) : @"nil",
-                                             NSStringFromSelector(action)]);
-                        __weak UIControl *wCtrl = selfObj;
-                        __weak id wTarget = target;
-                        DAICGPresentConfirmForKind(kind, ^{
-                            UIControl *sCtrl = wCtrl;
-                            if (sCtrl && origSend) {
-                                ((void (*)(id, SEL, SEL, id, id))origSend)(sCtrl, sSend, action, wTarget, event);
-                            }
-                        });
-                        return;
-                    }
-                }
-                if (origSend) ((void (*)(id, SEL, SEL, id, id))origSend)(selfObj, sSend, action, target, event);
-            });
-            origSend = method_setImplementation(mSend, directRepl);
-            DAICGLogHook(@"UIControl", @"sendAction:to:forEvent:", YES, @"(全局按钮防误触·直接挂载)");
-        }
+        // SEL is encoded as ':'; DAISafeHook's compact type alphabet does not cover it.
+        origSend = method_setImplementation(mSend, replSend);
+        if (origSend) DAICGLogHook(@"UIControl", @"sendAction:to:forEvent:", YES, @"(SEL/id/id ABI)");
+        else imp_removeBlock(replSend);
     }
 
     // 2. Off-main-thread class-list filter for AWEPlayInteraction* tap & double-tap handlers (0ms main-thread scan!)
@@ -398,6 +373,92 @@ static void DAICGInstallConfirmHooks(void) {
                         if (actualBool) { origBool = actualBool; elemHookCount++; DAICGLogHook(cn, sn, YES, @"(BOOL)"); }
                         else { imp_removeBlock(boolRepl); }
                         continue;
+                    }
+                    if (([sn isEqualToString:@"feedDoubleClickGuideLogin"] || [sn isEqualToString:@"isDoubleClickAlienationOffCmdActivate"]) && nargs == 2) {
+                        char ret[16] = {0}; method_getReturnType(ml[j], ret, sizeof(ret));
+                        if (ret[0] == 'B' || ret[0] == 'c' || ret[0] == 'C') {
+                            __block IMP origBool = method_getImplementation(ml[j]);
+                            IMP boolRepl = imp_implementationWithBlock(^BOOL(id selfObj) {
+                                return origBool ? ((BOOL (*)(id, SEL))origBool)(selfObj, sel) : NO;
+                            });
+                            IMP actualBool = DAISafeSwizzle(c, sel, NO, 'B', "", boolRepl);
+                            if (actualBool) { origBool = actualBool; elemHookCount++; DAICGLogHook(cn, sn, YES, @"(BOOL getter ABI)"); }
+                            else imp_removeBlock(boolRepl);
+                        }
+                        continue;
+                    }
+                    if ([sn isEqualToString:@"doubleClickAnimationView"] && nargs == 2) {
+                        char ret[16] = {0}; method_getReturnType(ml[j], ret, sizeof(ret));
+                        if (ret[0] == '@' || ret[0] == '#') {
+                            __block IMP origObject = method_getImplementation(ml[j]);
+                            IMP objectRepl = imp_implementationWithBlock(^id(id selfObj) {
+                                return origObject ? ((id (*)(id, SEL))origObject)(selfObj, sel) : nil;
+                            });
+                            IMP actualObject = DAISafeSwizzle(c, sel, NO, '@', "", objectRepl);
+                            if (actualObject) { origObject = actualObject; elemHookCount++; DAICGLogHook(cn, sn, YES, @"(object getter ABI)"); }
+                            else imp_removeBlock(objectRepl);
+                        }
+                        continue;
+                    }
+                    if ([sn isEqualToString:@"setIsScreenDoubleClick:"] && nargs == 3) {
+                        char arg[16] = {0}; method_getArgumentType(ml[j], 2, arg, sizeof(arg));
+                        if (arg[0] == 'B' || arg[0] == 'c' || arg[0] == 'C') {
+                            __block IMP origSetter = method_getImplementation(ml[j]);
+                            IMP setterRepl = imp_implementationWithBlock(^(id selfObj, BOOL value) {
+                                if (origSetter) ((void (*)(id, SEL, BOOL))origSetter)(selfObj, sel, value);
+                            });
+                            IMP actualSetter = DAISafeSwizzle(c, sel, NO, 'v', "B", setterRepl);
+                            if (actualSetter) { origSetter = actualSetter; elemHookCount++; DAICGLogHook(cn, sn, YES, @"(BOOL argument ABI)"); }
+                            else imp_removeBlock(setterRepl);
+                        }
+                        continue;
+                    }
+                    if ([sn isEqualToString:@"shouldHandlePadFollowPromptTap:"] && nargs == 3) {
+                        char ret[16] = {0}, arg[16] = {0};
+                        method_getReturnType(ml[j], ret, sizeof(ret)); method_getArgumentType(ml[j], 2, arg, sizeof(arg));
+                        if ((ret[0] == 'B' || ret[0] == 'c' || ret[0] == 'C') && (arg[0] == '@' || arg[0] == '#')) {
+                            __block IMP origFollow = method_getImplementation(ml[j]);
+                            IMP followRepl = imp_implementationWithBlock(^BOOL(id selfObj, id event) {
+                                return origFollow ? ((BOOL (*)(id, SEL, id))origFollow)(selfObj, sel, event) : NO;
+                            });
+                            IMP actualFollow = DAISafeSwizzle(c, sel, NO, 'B', "@", followRepl);
+                            if (actualFollow) { origFollow = actualFollow; elemHookCount++; DAICGLogHook(cn, sn, YES, @"(BOOL/object ABI)"); }
+                            else imp_removeBlock(followRepl);
+                        }
+                        continue;
+                    }
+                    if ([lowSn isEqualToString:@"buttonclicked:"] && nargs == 3) {
+                        char arg[16] = {0}; method_getArgumentType(ml[j], 2, arg, sizeof(arg));
+                        if (arg[0] == 'B' || arg[0] == 'c' || arg[0] == 'C') {
+                            __block IMP origButton = method_getImplementation(ml[j]);
+                            IMP buttonRepl = imp_implementationWithBlock(^(id selfObj, BOOL value) {
+                                if (!gDAIConfirmBypassing && DAICGIsKindEnabled(kind)) {
+                                    __weak id weakSelf = selfObj;
+                                    DAICGPresentConfirmForKind(kind, ^{ id strongSelf = weakSelf; if (strongSelf && origButton) ((void (*)(id, SEL, BOOL))origButton)(strongSelf, sel, value); });
+                                    return;
+                                }
+                                if (origButton) ((void (*)(id, SEL, BOOL))origButton)(selfObj, sel, value);
+                            });
+                            IMP actualButton = DAISafeSwizzle(c, sel, NO, 'v', "B", buttonRepl);
+                            if (actualButton) { origButton = actualButton; elemHookCount++; DAICGLogHook(cn, sn, YES, @"(BOOL button argument)"); }
+                            else imp_removeBlock(buttonRepl);
+                            continue;
+                        }
+                        if (arg[0] == ':') {
+                            __block IMP origButton = method_getImplementation(ml[j]);
+                            IMP buttonRepl = imp_implementationWithBlock(^(id selfObj, SEL eventAction) {
+                                if (!gDAIConfirmBypassing && DAICGIsKindEnabled(kind)) {
+                                    __weak id weakSelf = selfObj;
+                                    DAICGPresentConfirmForKind(kind, ^{ id strongSelf = weakSelf; if (strongSelf && origButton) ((void (*)(id, SEL, SEL))origButton)(strongSelf, sel, eventAction); });
+                                    return;
+                                }
+                                if (origButton) ((void (*)(id, SEL, SEL))origButton)(selfObj, sel, eventAction);
+                            });
+                            origButton = method_setImplementation(ml[j], buttonRepl);
+                            if (origButton) { elemHookCount++; DAICGLogHook(cn, sn, YES, @"(SEL button argument)"); }
+                            else imp_removeBlock(buttonRepl);
+                            continue;
+                        }
                     }
                     if (nargs == 2) {
                         __block IMP orig0 = method_getImplementation(ml[j]);

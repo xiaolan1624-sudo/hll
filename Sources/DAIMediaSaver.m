@@ -138,6 +138,9 @@ static NSString *DAIMSNormalizeVideoURL(NSString *raw) {
     if (![raw isKindOfClass:[NSString class]]) return @"";
     NSString *s = [raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (![s hasPrefix:@"http://"] && ![s hasPrefix:@"https://"]) return @"";
+    NSString *lower = s.lowercaseString;
+    if ([lower containsString:@".m3u8"] || [lower containsString:@".mpd"] || [lower containsString:@"/dash/"] ||
+        [lower containsString:@"mime_type=video_dash"] || [lower containsString:@"format=dash"]) return @"";
     if ([s containsString:@"/playwm/"]) {
         s = [s stringByReplacingOccurrencesOfString:@"/playwm/" withString:@"/play/"];
     }
@@ -218,6 +221,8 @@ static NSMutableURLRequest *DAIMSRequestForURLString(NSString *urlStr, BOOL with
         [req setValue:@"https://www.douyin.com/" forHTTPHeaderField:@"Referer"];
         [req setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148" forHTTPHeaderField:@"User-Agent"];
     } else {
+        [req setValue:@"https://www.douyin.com/" forHTTPHeaderField:@"Referer"];
+        [req setValue:@"Aweme/41.6.0 (iPhone; iOS 27.3; Scale/3.00)" forHTTPHeaderField:@"User-Agent"];
         [req setValue:@"*/*" forHTTPHeaderField:@"Accept"];
     }
     return req;
@@ -226,6 +231,9 @@ static NSMutableURLRequest *DAIMSRequestForURLString(NSString *urlStr, BOOL with
 static void DAIMSCollectMuseURLs(id value, NSString *keyHint, NSMutableArray<NSString *> *videoURLs, NSMutableArray<NSString *> *imageURLs, NSInteger depth) {
     if (!value || depth > 12) return;
     NSString *hint = (keyHint ?: @"").lowercaseString;
+    for (NSString *excluded in @[@"cover", @"avatar", @"thumb", @"thumbnail", @"author"]) {
+        if ([hint containsString:excluded]) return;
+    }
     if ([value isKindOfClass:[NSString class]]) {
         NSString *candidate = (NSString *)value;
         if ([candidate hasPrefix:@"{"] || [candidate hasPrefix:@"["]) {
@@ -261,12 +269,46 @@ static void DAIMSCollectMuseURLs(id value, NSString *keyHint, NSMutableArray<NSS
     }
 }
 
-static NSDictionary<NSString *, NSArray<NSString *> *> *DAIMSParseMuseResponse(NSData *data) {
+static NSDictionary *DAIMSParseMuseResponse(NSData *data) {
     id json = data.length ? [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingFragmentsAllowed error:nil] : nil;
     NSMutableArray<NSString *> *videos = [NSMutableArray array];
     NSMutableArray<NSString *> *images = [NSMutableArray array];
-    if (json) DAIMSCollectMuseURLs(json, @"", videos, images, 0);
-    return @{ @"videos": videos, @"images": images };
+    NSMutableArray<NSArray<NSString *> *> *liveVideos = [NSMutableArray array];
+    NSDictionary *top = [json isKindOfClass:[NSDictionary class]] ? json : nil;
+    NSDictionary *dataDict = [top[@"data"] isKindOfClass:[NSDictionary class]] ? top[@"data"] : nil;
+    NSDictionary *payload = top;
+    if (![top[@"type"] isKindOfClass:[NSString class]] && ![top[@"video_url"] isKindOfClass:[NSString class]] && ![top[@"images"] isKindOfClass:[NSArray class]]) {
+        NSDictionary *nested = [top[@"data"] isKindOfClass:[NSDictionary class]] ? top[@"data"] : nil;
+        if (nested) payload = nested;
+    }
+    id okValue = top[@"ok"] ?: payload[@"ok"];
+    BOOL hasProtocolShape = top[@"type"] || top[@"video_url"] || top[@"images"] || payload[@"type"] || payload[@"video_url"] || payload[@"images"];
+    if ((okValue && !DAIMSBool(okValue)) || (hasProtocolShape && (!okValue || !DAIMSBool(okValue)))) {
+        return @{ @"videos": videos, @"images": images, @"liveVideos": liveVideos, @"ok": @NO, @"error": DAIMSStr(top[@"error"] ?: payload[@"error"]) };
+    }
+    NSString *type = DAIMSStr(payload[@"type"] ?: top[@"type"] ?: dataDict[@"type"]).lowercaseString;
+    NSString *videoURL = DAIMSStr(payload[@"video_url"] ?: top[@"video_url"] ?: dataDict[@"video_url"]);
+    if ([type isEqualToString:@"video"] && videoURL.length) {
+        NSString *normalized = DAIMSNormalizeVideoURL(videoURL);
+        if (normalized.length) [videos addObject:normalized];
+    } else if ([type isEqualToString:@"album"]) {
+        id rawImages = payload[@"images"] ?: top[@"images"] ?: dataDict[@"images"];
+        if ([rawImages isKindOfClass:[NSArray class]]) {
+            for (id item in (NSArray *)rawImages) {
+                NSString *imageURL = [item isKindOfClass:[NSString class]] ? item : ([item isKindOfClass:[NSDictionary class]] ? DAIMSStr(item[@"url"]) : @"");
+                if (imageURL.length == 0 || !([imageURL hasPrefix:@"https://"] || [imageURL hasPrefix:@"http://"])) continue;
+                [images addObject:imageURL];
+                NSMutableArray<NSString *> *live = [NSMutableArray array];
+                NSString *liveURL = [item isKindOfClass:[NSDictionary class]] ? DAIMSNormalizeVideoURL(DAIMSStr(item[@"live_video_url"])) : @"";
+                if (liveURL.length) [live addObject:liveURL];
+                [liveVideos addObject:live];
+            }
+        }
+    } else if (!hasProtocolShape && json) {
+        // Safe compatibility fallback for legacy parser shapes; cover/avatar/thumb keys are excluded above.
+        DAIMSCollectMuseURLs(json, @"", videos, images, 0);
+    }
+    return @{ @"videos": videos, @"images": images, @"liveVideos": liveVideos, @"ok": @YES, @"error": @"" };
 }
 
 static UIImage * _Nullable DAIMSDecodeImageFromRawData(NSData *data) {
@@ -710,7 +752,7 @@ static void DAIMSSuccessHaptic(void) {
         self.isBusy = NO;
         if (self.silentMode) {
             [DAIDiagnosticLog recordEvent:msg ?: @"无水印内容已保存到相册"];
-            DAIMSShowSilentSaveHUD([DAIVideoExtractor activeKeyWindow], @"已保存到相册", YES, YES);
+            DAIMSShowSilentSaveHUD([DAIVideoExtractor activeKeyWindow], @"已无水印保存到相册", YES, YES);
             gDAISilentSaveCard = nil;
             return;
         }
@@ -822,7 +864,9 @@ static void DAIMSSuccessHaptic(void) {
 - (void)startDownloadForCurrentCandidate {
     NSArray<NSString *> *cands = self.activeVideoCandidates.count > 0 ? self.activeVideoCandidates : self.media.videoURLs;
     if (self.currentCandidateIdx < 0 || self.currentCandidateIdx >= (NSInteger)cands.count) {
-        if (!self.museFallbackAttempted) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        BOOL serverFallback = [defaults objectForKey:@"qdn_saver_server_fallback"] == nil || [defaults boolForKey:@"qdn_saver_server_fallback"];
+        if (!self.museFallbackAttempted && serverFallback) {
             [self requestMuseVideoFallback];
             return;
         }
@@ -889,9 +933,9 @@ static void DAIMSSuccessHaptic(void) {
         NSDictionary *parsed = DAIMSParseMuseResponse(data);
         NSArray<NSString *> *urls = parsed[@"videos"];
         NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
-        if (error || status < 200 || status >= 300 || urls.count == 0) {
+        if (error || status < 200 || status >= 300 || ![parsed[@"ok"] boolValue] || urls.count == 0) {
             [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"Muse 视频备用解析失败：HTTP=%ld bytes=%lu error=%@ urlCount=%lu",
-                                           (long)status, (unsigned long)data.length, error.localizedDescription ?: @"none", (unsigned long)urls.count]];
+                                           (long)status, (unsigned long)data.length, error.localizedDescription ?: (parsed[@"error"] ?: @"invalid protocol payload"), (unsigned long)urls.count]];
             dispatch_async(dispatch_get_main_queue(), ^{
                 self.isBusy = NO;
                 if (self.silentMode) {
@@ -967,8 +1011,10 @@ didFinishDownloadingToURL:(NSURL *)location {
     if (session != self.activeDownloadSession) return;
 
     NSInteger statusCode = 200;
+    NSString *contentType = @"";
     if ([downloadTask.response isKindOfClass:[NSHTTPURLResponse class]]) {
         statusCode = ((NSHTTPURLResponse *)downloadTask.response).statusCode;
+        contentType = [((NSHTTPURLResponse *)downloadTask.response) valueForHTTPHeaderField:@"Content-Type"] ?: @"";
     }
 
     NSString *tmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"dai_video_%u.mp4", arc4random()]];
@@ -981,7 +1027,8 @@ didFinishDownloadingToURL:(NSURL *)location {
     [session finishTasksAndInvalidate];
     self.activeDownloadSession = nil;
 
-    if (statusCode < 200 || statusCode >= 300) {
+    if (statusCode < 200 || statusCode >= 300 || [contentType.lowercaseString containsString:@"text/html"] || [contentType.lowercaseString containsString:@"application/json"]) {
+        [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"视频线路失败：host=%@ HTTP=%ld Content-Type=%@", downloadTask.originalRequest.URL.host ?: @"?", (long)statusCode, contentType]];
         [[NSFileManager defaultManager] removeItemAtPath:tmpPath error:nil];
         dispatch_async(dispatch_get_main_queue(), ^{
             [self advanceToNextCandidateWithReason:[NSString stringWithFormat:@"HTTP %ld", (long)statusCode]];
@@ -991,6 +1038,7 @@ didFinishDownloadingToURL:(NSURL *)location {
 
     NSString *invalidReason = nil;
     if (mvErr || !DAIMSFileLooksLikeValidVideo(tmpPath, &invalidReason)) {
+        [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"视频文件校验失败：host=%@ HTTP=%ld reason=%@", downloadTask.originalRequest.URL.host ?: @"?", (long)statusCode, invalidReason ?: mvErr.localizedDescription ?: @"file move error"]];
         [[NSFileManager defaultManager] removeItemAtPath:tmpPath error:nil];
         dispatch_async(dispatch_get_main_queue(), ^{
             [self advanceToNextCandidateWithReason:invalidReason ?: @"文件校验失败"];
@@ -1154,6 +1202,7 @@ didFinishDownloadingToURL:(NSURL *)location {
         self.pendingTempVideoPath = nil;
         [self markPrimarySaveCompletedWithMessage:@"✅ 无水印高清视频已保存到系统相册！"];
     } else {
+        [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"Photos 视频保存失败：code=%ld domain=%@ reason=%@", (long)error.code, error.domain ?: @"?", error.localizedDescription ?: @""]];
         [self offerShareFallbackForVideoPath:videoPath errorMessage:error.localizedDescription ?: @"请检查相册权限"];
     }
 }
@@ -1161,6 +1210,7 @@ didFinishDownloadingToURL:(NSURL *)location {
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
     if (!error || session != self.activeDownloadSession) return;
     if (error.code == NSURLErrorCancelled) return;
+    [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"视频线路网络失败：host=%@ code=%ld error=%@", task.originalRequest.URL.host ?: @"?", (long)error.code, error.localizedDescription ?: @""]];
     [session finishTasksAndInvalidate];
     self.activeDownloadSession = nil;
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -1574,8 +1624,8 @@ didFinishDownloadingToURL:(NSURL *)location {
                 NSInteger rCode = [rResp isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)rResp).statusCode : 0;
                 UIImage *rImg = (rCode >= 200 && rCode < 300 && rData.length > 256) ? DAIMSDecodeImageFromRawData(rData) : nil;
                 if (!rImg) {
-                    [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"图集节点失败 idx=%ld code=%ld/%ld bytes=%lu err=%@",
-                                                   (long)mirrorIdx, (long)code, (long)rCode, (unsigned long)rData.length, rErr.localizedDescription ?: @"decode_nil"]];
+                    [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"图集节点失败 idx=%ld host=%@ HTTP=%ld/%ld bytes=%lu err=%@",
+                                                   (long)mirrorIdx, [NSURL URLWithString:mirrors[(NSUInteger)mirrorIdx]].host ?: @"?", (long)code, (long)rCode, (unsigned long)rData.length, rErr.localizedDescription ?: @"decode_nil"]];
                     dispatch_async(dispatch_get_main_queue(), ^{
                         [self saveAlbumQueue:queue pos:pos mirrorIndex:mirrorIdx + 1 savedCount:saved liveSavedCount:liveSaved failCount:failed];
                     });
@@ -1584,6 +1634,7 @@ didFinishDownloadingToURL:(NSURL *)location {
                 [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
                     [PHAssetChangeRequest creationRequestForAssetFromImage:rImg];
                 } completionHandler:^(BOOL success, NSError * _Nullable saveErr) {
+                    if (!success) [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"Photos 图集图片保存失败 code=%ld domain=%@ reason=%@", (long)saveErr.code, saveErr.domain ?: @"?", saveErr.localizedDescription ?: @""]];
                     dispatch_async(dispatch_get_main_queue(), ^{
                         [self saveAlbumQueue:queue pos:pos + 1 mirrorIndex:0 savedCount:saved + (success ? 1 : 0) liveSavedCount:liveSaved failCount:failed + (success ? 0 : 1)];
                     });
@@ -1612,6 +1663,7 @@ didFinishDownloadingToURL:(NSURL *)location {
                         [cr addResourceWithType:PHAssetResourceTypePhoto fileURL:[NSURL fileURLWithPath:tmpImg] options:nil];
                         [cr addResourceWithType:PHAssetResourceTypePairedVideo fileURL:[NSURL fileURLWithPath:tmpVid] options:nil];
                     } completionHandler:^(BOOL ok, NSError * _Nullable lpErr) {
+                        if (!ok) [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"Photos LivePhoto 保存失败 code=%ld domain=%@ reason=%@", (long)lpErr.code, lpErr.domain ?: @"?", lpErr.localizedDescription ?: @""]];
                         [[NSFileManager defaultManager] removeItemAtPath:tmpImg error:nil];
                         [[NSFileManager defaultManager] removeItemAtPath:tmpVid error:nil];
                         if (ok) {
@@ -1623,6 +1675,7 @@ didFinishDownloadingToURL:(NSURL *)location {
                             [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
                                 [PHAssetChangeRequest creationRequestForAssetFromImage:img];
                             } completionHandler:^(BOOL ok2, NSError * _Nullable err2) {
+                                if (!ok2) [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"Photos LivePhoto 静态回退失败 code=%ld domain=%@", (long)err2.code, err2.domain ?: @"?"]];
                                 dispatch_async(dispatch_get_main_queue(), ^{
                                     [self saveAlbumQueue:queue pos:pos + 1 mirrorIndex:0 savedCount:saved + (ok2 ? 1 : 0) liveSavedCount:liveSaved failCount:failed + (ok2 ? 0 : 1)];
                                 });
@@ -1636,6 +1689,7 @@ didFinishDownloadingToURL:(NSURL *)location {
                 [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
                     [PHAssetChangeRequest creationRequestForAssetFromImage:img];
                 } completionHandler:^(BOOL ok2, NSError * _Nullable err2) {
+                    if (!ok2) [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"Photos LivePhoto 静态回退失败 code=%ld domain=%@", (long)err2.code, err2.domain ?: @"?"]];
                     dispatch_async(dispatch_get_main_queue(), ^{
                         [self saveAlbumQueue:queue pos:pos + 1 mirrorIndex:0 savedCount:saved + (ok2 ? 1 : 0) liveSavedCount:liveSaved failCount:failed + (ok2 ? 0 : 1)];
                     });
@@ -1647,6 +1701,7 @@ didFinishDownloadingToURL:(NSURL *)location {
         [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
             [PHAssetChangeRequest creationRequestForAssetFromImage:img];
         } completionHandler:^(BOOL success, NSError * _Nullable saveErr) {
+            if (!success) [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"Photos 图集图片保存失败 code=%ld domain=%@ reason=%@", (long)saveErr.code, saveErr.domain ?: @"?", saveErr.localizedDescription ?: @""]];
             dispatch_async(dispatch_get_main_queue(), ^{
                 [self saveAlbumQueue:queue pos:pos + 1 mirrorIndex:0 savedCount:saved + (success ? 1 : 0) liveSavedCount:liveSaved failCount:failed + (success ? 0 : 1)];
             });
@@ -1773,6 +1828,13 @@ didFinishDownloadingToURL:(NSURL *)location {
 - (void)requestMuseAlbumFallbackWithQueue:(NSArray<NSNumber *> *)queue presentPicker:(BOOL)presentPicker {
     if (self.albumFallbackAttempted) return;
     self.albumFallbackAttempted = YES;
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    BOOL fallbackEnabled = [defaults objectForKey:@"qdn_saver_server_fallback"] == nil || [defaults boolForKey:@"qdn_saver_server_fallback"];
+    if (!fallbackEnabled) {
+        self.isBusy = NO;
+        [self setStatus:@"本地图集线路失败（备用解析已关闭）" color:[DAITheme coralDanger] progress:0 showProgress:NO];
+        return;
+    }
     NSString *awemeID = self.media.awemeID ?: @"";
     if (awemeID.length == 0) {
         [DAIDiagnosticLog recordEvent:@"Muse 图集备用解析未请求：当前作品缺少 awemeID"];
@@ -1796,9 +1858,9 @@ didFinishDownloadingToURL:(NSURL *)location {
         NSDictionary *parsed = DAIMSParseMuseResponse(data);
         NSArray<NSString *> *images = parsed[@"images"];
         NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
-        if (error || status < 200 || status >= 300 || images.count == 0) {
+        if (error || status < 200 || status >= 300 || ![parsed[@"ok"] boolValue] || images.count == 0) {
             [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"Muse 图集备用解析失败：HTTP=%ld bytes=%lu error=%@ imageCount=%lu",
-                                           (long)status, (unsigned long)data.length, error.localizedDescription ?: @"none", (unsigned long)images.count]];
+                                           (long)status, (unsigned long)data.length, error.localizedDescription ?: (parsed[@"error"] ?: @"invalid protocol payload"), (unsigned long)images.count]];
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (!presentPicker) self.isBusy = NO;
                 [self setStatus:@"❌ 本地与备用图集线路均失败，请查看运行日志" color:[DAITheme coralDanger] progress:0 showProgress:NO];
@@ -1808,9 +1870,11 @@ didFinishDownloadingToURL:(NSURL *)location {
         dispatch_async(dispatch_get_main_queue(), ^{
             NSMutableArray<NSArray<NSString *> *> *imageLists = [NSMutableArray array];
             NSMutableArray<NSArray<NSString *> *> *liveLists = [NSMutableArray array];
-            for (NSString *imageURL in images) {
+            NSArray<NSArray<NSString *> *> *parsedLive = parsed[@"liveVideos"];
+            for (NSUInteger i = 0; i < images.count; i++) {
+                NSString *imageURL = images[i];
                 [imageLists addObject:@[imageURL]];
-                [liveLists addObject:@[]];
+                [liveLists addObject:(i < parsedLive.count ? parsedLive[i] : @[])];
             }
             self.media.albumImageURLs = images;
             self.media.albumImageCandidateLists = imageLists;
@@ -1839,6 +1903,12 @@ didFinishDownloadingToURL:(NSURL *)location {
 @implementation DAIMediaSaver
 
 + (void)presentForCurrentVideo {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    BOOL seamless = [defaults objectForKey:@"qdn_saver_seamless_video"] == nil || [defaults boolForKey:@"qdn_saver_seamless_video"];
+    [self presentForAwemeModel:nil automaticallySave:seamless];
+}
+
++ (void)presentDetailCardForCurrentVideo {
     [self presentForAwemeModel:nil automaticallySave:NO];
 }
 
@@ -2000,7 +2070,9 @@ didFinishDownloadingToURL:(NSURL *)location {
         info.musicURL = DAIMSExtractURL(DAIMSKVC(music, @"playURL") ?: DAIMSKVC(music, @"playUrl"));
     }
 
-    if (automaticallySave && info.albumImageURLs.count == 0) {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    BOOL seamlessVideo = [defaults objectForKey:@"qdn_saver_seamless_video"] == nil || [defaults boolForKey:@"qdn_saver_seamless_video"];
+    if (automaticallySave && seamlessVideo && info.albumImageURLs.count == 0) {
         BOOL looksLikeAlbum = DAIMSBool(DAIMSKVC(aweme, @"isImage")) || DAIMSKVC(aweme, @"imagePostInfo") || DAIMSKVC(aweme, @"albumImages") || DAIMSKVC(aweme, @"images");
         if (looksLikeAlbum && info.videoURLs.count == 0) {
             DAIMediaSaverCardView *card = [DAIMediaSaverCardView showInWindow:win media:info];
@@ -2042,7 +2114,7 @@ static void DAIMSTriggerInterceptedNoWatermarkSave(NSString *sourceTag, id _Null
 static id DAIMSFindAwemeModel(id candidate, NSInteger depth) {
     if (!candidate || depth > 4) return nil;
     if (DAIMSKVC(candidate, @"video") || DAIMSKVC(candidate, @"images") || DAIMSKVC(candidate, @"albumImages")) return candidate;
-    for (NSString *key in @[@"awemeModel", @"aweme", @"currentAweme", @"itemModel", @"model", @"context", @"viewModel", @"panelContext"]) {
+    for (NSString *key in @[@"awemeModel", @"aweme", @"currentAweme", @"currentAwemeModel", @"itemModel", @"model", @"context", @"viewModel", @"panelContext", @"shareContext", @"feedViewModel", @"longPressPanelViewModel", @"panelViewModel", @"awemeContext"]) {
         id nested = DAIMSKVC(candidate, key);
         id found = DAIMSFindAwemeModel(nested, depth + 1);
         if (found) return found;
@@ -2050,13 +2122,53 @@ static id DAIMSFindAwemeModel(id candidate, NSInteger depth) {
     return nil;
 }
 
-static id DAIMS_Hook_NativeSaveAction(id self, SEL _cmd) {
-    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
-    id originalBlock = orig ? ((id (*)(id, SEL))orig)(self, _cmd) : nil;
-    if (!DAIMSShouldInterceptNativeSave()) return originalBlock;
-    id awemeModel = DAIMSFindAwemeModel(self, 0);
-    NSString *source = [NSString stringWithFormat:@"%@.%@", NSStringFromClass([self class]), NSStringFromSelector(_cmd)];
-    return [^{ DAIMSTriggerInterceptedNoWatermarkSave(source, awemeModel); } copy];
+static BOOL DAIMSInstallNativeSaveHook(Class cls, SEL selector) {
+    Method method = class_getInstanceMethod(cls, selector);
+    if (!method || method_getNumberOfArguments(method) != 2) return NO;
+    char ret[32] = {0}; method_getReturnType(method, ret, sizeof(ret));
+    __block IMP original = NULL;
+    IMP replacement = NULL;
+    if (ret[0] == '@' || ret[0] == '#') {
+        replacement = imp_implementationWithBlock(^id(id self) {
+            id result = original ? ((id (*)(id, SEL))original)(self, selector) : nil;
+            if (!DAIMSShouldInterceptNativeSave()) return result;
+            id aweme = DAIMSFindAwemeModel(self, 0);
+            NSString *tag = [NSString stringWithFormat:@"%@.%@", NSStringFromClass([self class]), NSStringFromSelector(selector)];
+            return [^{ DAIMSTriggerInterceptedNoWatermarkSave(tag, aweme); } copy];
+        });
+    } else if (ret[0] == 'B' || ret[0] == 'c' || ret[0] == 'C') {
+        replacement = imp_implementationWithBlock(^BOOL(id self) {
+            if (DAIMSShouldInterceptNativeSave()) {
+                id aweme = DAIMSFindAwemeModel(self, 0);
+                DAIMSTriggerInterceptedNoWatermarkSave([NSString stringWithFormat:@"%@.%@", NSStringFromClass([self class]), NSStringFromSelector(selector)], aweme);
+                return NO;
+            }
+            return original ? ((BOOL (*)(id, SEL))original)(self, selector) : NO;
+        });
+    } else if (ret[0] == 'v') {
+        replacement = imp_implementationWithBlock(^(id self) {
+            if (DAIMSShouldInterceptNativeSave()) {
+                id aweme = DAIMSFindAwemeModel(self, 0);
+                DAIMSTriggerInterceptedNoWatermarkSave([NSString stringWithFormat:@"%@.%@", NSStringFromClass([self class]), NSStringFromSelector(selector)], aweme);
+                return;
+            }
+            if (original) ((void (*)(id, SEL))original)(self, selector);
+        });
+    } else if (strchr("qQilLIS", ret[0])) {
+        replacement = imp_implementationWithBlock(^NSInteger(id self) {
+            if (DAIMSShouldInterceptNativeSave()) {
+                id aweme = DAIMSFindAwemeModel(self, 0);
+                DAIMSTriggerInterceptedNoWatermarkSave([NSString stringWithFormat:@"%@.%@", NSStringFromClass([self class]), NSStringFromSelector(selector)], aweme);
+                return 0;
+            }
+            return original ? ((NSInteger (*)(id, SEL))original)(self, selector) : 0;
+        });
+    }
+    if (!replacement) return NO;
+    char expected = (ret[0] == 'B' || ret[0] == 'c' || ret[0] == 'C') ? 'B' : ((strchr("qQilLIS", ret[0])) ? 'q' : ret[0]);
+    IMP prior = DAISafeSwizzleAllowInherited(cls, selector, NO, expected, "", replacement);
+    if (prior) original = prior; else imp_removeBlock(replacement);
+    return prior != NULL;
 }
 
 static void DAIMSLogHookResult(NSString *clsName, NSString *selName, BOOL ok) {
@@ -2079,7 +2191,7 @@ static void DAIMSLogHookResult(NSString *clsName, NSString *selName, BOOL ok) {
         NSString *className = target[@"cls"];
         NSString *selectorName = target[@"sel"];
         Class cls = NSClassFromString(className);
-        BOOL ok = cls && (DAISafeSwizzleAllowInherited(cls, NSSelectorFromString(selectorName), NO, '@', "", (IMP)DAIMS_Hook_NativeSaveAction) != NULL);
+        BOOL ok = cls && DAIMSInstallNativeSaveHook(cls, NSSelectorFromString(selectorName));
         if (ok) hitCount++;
         DAIMSLogHookResult(className, selectorName, ok);
     }
