@@ -25,4 +25,18 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+@interface DAIBeautyHubViewController : UIViewController
+@end
+
+@interface DAIDouyinSkinManager : NSObject
++ (NSArray<NSDictionary<NSString *, id> *> *)builtInAtmosphereSkins;
++ (void)resetAllSkins;
++ (NSString * _Nullable)iconPathForSlot:(NSString *)slot;
++ (NSString * _Nullable)wallpaperPathForRole:(NSString *)role;
++ (BOOL)installAndApplySkinZipAtPath:(NSString *)path themeID:(NSString *)themeID name:(NSString *)name error:(NSError **)error;
++ (void)importZipAtURL:(NSURL *)url completion:(void (^)(BOOL success, NSString * _Nullable message))completion;
++ (void)refreshCloudThemesWithCompletion:(void (^)(NSArray<NSDictionary<NSString *, id> *> * _Nullable themes, NSError * _Nullable error))completion;
++ (void)installGlassPreset:(NSString *)presetID;
+@end
+
 NS_ASSUME_NONNULL_END

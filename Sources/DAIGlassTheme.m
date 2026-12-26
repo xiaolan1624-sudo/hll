@@ -8,6 +8,8 @@
 #import "DAIJokerProfile.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
+#import <dlfcn.h>
+#import <zlib.h>
 
 static const NSInteger kDAIGlassPillTag = 0x484A474C; // 'HJGL'
 static const NSInteger kDAIGlassSurfaceTag = 0x484A4753; // 'HJGS'
@@ -21,6 +23,7 @@ static NSMutableDictionary<NSString *, NSValue *> *gOrigDAIGlassTabBarDidMoveByC
 static NSMutableDictionary<NSString *, NSValue *> *gOrigDAIWallpaperLayoutByClass = nil;
 static NSString *gDAILastBottomBarSnapshot = nil;
 static BOOL gDAIBottomBarLoggedOnce = NO;
+static BOOL gResettingSkins = NO;
 
 static void DAIGlassInitOnce(void) {
     static dispatch_once_t onceToken;
@@ -43,12 +46,9 @@ static IMP DAIGlassPreviousTabBarIMP(NSMutableDictionary<NSString *, NSValue *> 
 }
 
 static IMP DAIWallpaperPreviousIMP(id instance) {
-    Class cls = object_getClass(instance);
-    while (cls) {
-        NSValue *value = gOrigDAIWallpaperLayoutByClass[NSStringFromClass(cls)];
-        if (value) return (IMP)value.pointerValue;
-        cls = class_getSuperclass(cls);
-    }
+    // 只按实际被精确挂载的顶层 VC 类取原 IMP；绝不沿父类查找。
+    NSValue *value = gOrigDAIWallpaperLayoutByClass[NSStringFromClass([instance class])];
+    if (value) return (IMP)value.pointerValue;
     return NULL;
 }
 
@@ -68,6 +68,19 @@ static UIVisualEffect *DAIGlassCreateEffect(NSInteger materialStyle) {
     return [UIBlurEffect effectWithStyle:blurStyle];
 }
 
+static UIColor *DAIGlassPresetTint(void) {
+    NSString *skin=[NSUserDefaults.standardUserDefaults stringForKey:@"qdn_active_douyin_skin_id"] ?: @"";
+    if ([skin isEqualToString:@"kuromi_pink"]) return [UIColor colorWithRed:.38 green:.22 blue:.48 alpha:.34];
+    if ([skin isEqualToString:@"cinnamoroll_cloud"]) return [UIColor colorWithRed:.48 green:.78 blue:.90 alpha:.34];
+    if ([skin isEqualToString:@"my_melody_sakura"]) return [UIColor colorWithRed:.92 green:.52 blue:.67 alpha:.32];
+    NSString *preset=[NSUserDefaults.standardUserDefaults stringForKey:@"qdn_glass_preset_id"] ?: @"off";
+    if ([preset isEqualToString:@"dew"]) return [UIColor colorWithRed:.78 green:.94 blue:1 alpha:.25];
+    if ([preset isEqualToString:@"sleepy"]) return [UIColor colorWithRed:.38 green:.43 blue:.66 alpha:.30];
+    if ([preset isEqualToString:@"cinema"]) return [UIColor colorWithRed:.08 green:.10 blue:.16 alpha:.46];
+    if ([preset isEqualToString:@"prism"]) return [UIColor colorWithRed:.72 green:.62 blue:1 alpha:.26];
+    return [UIColor colorWithRed:.07 green:.08 blue:.11 alpha:.78];
+}
+
 static void DAICollectTextsInView(UIView *v, NSInteger depth, NSMutableArray<NSString *> *out) {
     if (!v || depth > 5) return;
     if ([v isKindOfClass:[UILabel class]]) {
@@ -81,6 +94,12 @@ static void DAICollectTextsInView(UIView *v, NSInteger depth, NSMutableArray<NSS
     for (UIView *sub in v.subviews) {
         DAICollectTextsInView(sub, depth + 1, out);
     }
+}
+
+static UIImage *DAIBottomBarCustomIcon(NSString *slot) {
+    NSString *path = [DAIDouyinSkinManager iconPathForSlot:slot];
+    UIImage *image = path.length ? [UIImage imageWithContentsOfFile:path] : nil;
+    return [image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
 }
 
 static void DAIBottomBarHideRedDotsInView(UIView *v, BOOL hide, NSInteger depth) {
@@ -210,15 +229,11 @@ static void DAIGlassApplyBottomBarCleaner(UIView *bar) {
         BOOL isKnownDouyinButton = [cls containsString:@"AWENormalModeTabBarGeneralButton"] ||
                                    [cls containsString:@"AWENormalModeTabBarGeneralPlusInnerButton"];
         if (isKnownDouyinButton) {
-            NSString *symbol = nil;
-            if (isPlus) symbol = @"plus";
-            else if (isHome) symbol = @"house.fill";
-            else if (isMe) symbol = @"person.crop.circle.fill";
-            else if ([joined containsString:@"朋友"] || [clsLow containsString:@"friend"]) symbol = @"person.2.fill";
-            else if ([joined containsString:@"消息"] || [clsLow containsString:@"message"]) symbol = @"bubble.left.and.bubble.right.fill";
-            else if ([joined containsString:@"商城"] || [clsLow containsString:@"mall"] || [clsLow containsString:@"shop"]) symbol = @"bag.fill";
-            UIImage *replacement = symbol.length ? [UIImage systemImageNamed:symbol] : nil;
-            DAIBottomBarSetIconInTree(btn, replacement, cfg.bottomBarReplaceIcons, 0);
+            NSString *slot = isPlus ? @"publish" : (isHome ? @"home" : (isMe ? @"me" : ([joined containsString:@"朋友"] ? @"friend" : ([joined containsString:@"消息"] ? @"message" : nil))));
+            UIImage *custom = slot ? DAIBottomBarCustomIcon(slot) : nil;
+            NSString *symbol = isPlus ? @"plus" : (isHome ? @"house.fill" : (isMe ? @"person.crop.circle.fill" : ([joined containsString:@"朋友"] ? @"person.2.fill" : ([joined containsString:@"消息"] ? @"bubble.left.and.bubble.right.fill" : nil))));
+            UIImage *replacement = custom ?: (symbol.length ? [UIImage systemImageNamed:symbol] : nil);
+            DAIBottomBarSetIconInTree(btn, replacement, (custom != nil || cfg.bottomBarReplaceIcons), 0);
         }
 
         BOOL shouldHide = NO;
@@ -275,17 +290,20 @@ static void DAIGlassApplyBottomBarCleaner(UIView *bar) {
     }
 }
 
-static BOOL DAIHostVCIsWallpaperTarget(NSString *className) {
-    if ([className hasPrefix:@"DAI"]) return NO;
-    NSString *low = className.lowercaseString;
-    return [low containsString:@"profile"] || [low containsString:@"userhome"] ||
-           [low containsString:@"immessage"] || [low containsString:@"messagelist"] ||
-           [low containsString:@"messagebase"];
+static NSString *DAIWallpaperRoleForClassName(NSString *className) {
+    if ([className isEqualToString:@"AWEUserHomeViewControllerV2"]) return @"profile";
+    if ([className isEqualToString:@"AWEIMMessageListViewController"] ||
+        [className isEqualToString:@"IESIMMessageListViewController"]) return @"message";
+    return nil;
 }
 
 static void DAIApplyCustomWallpaperToViewController(UIViewController *vc) {
     if (![vc isKindOfClass:[UIViewController class]] || !vc.isViewLoaded) return;
-    NSString *path = [[NSUserDefaults standardUserDefaults] stringForKey:@"dai_v103_custom_wallpaper_path"];
+    NSString *role = DAIWallpaperRoleForClassName(NSStringFromClass([vc class]));
+    if (!role) return;
+    NSString *path = [DAIDouyinSkinManager wallpaperPathForRole:role];
+    if (path.length == 0) path = [[NSUserDefaults standardUserDefaults] stringForKey:[role isEqualToString:@"profile"] ? @"qdn_custom_wallpaper_profile_path" : @"qdn_custom_wallpaper_message_path"];
+    if (path.length == 0) path = [[NSUserDefaults standardUserDefaults] stringForKey:@"dai_v103_custom_wallpaper_path"];
     UIImage *image = path.length > 0 ? [UIImage imageWithContentsOfFile:path] : nil;
     UIView *root = vc.view;
     UIView *old = [root viewWithTag:kDAIHostWallpaperTag];
@@ -305,7 +323,6 @@ static void DAIApplyCustomWallpaperToViewController(UIViewController *vc) {
     }
     wallpaper.image = image;
     wallpaper.alpha = 0.32;
-    root.backgroundColor = [UIColor clearColor];
     [root sendSubviewToBack:wallpaper];
 }
 
@@ -313,7 +330,7 @@ static void DAI_Hook_HostWallpaperViewDidLayout(id self, SEL _cmd) {
     IMP orig = DAIWallpaperPreviousIMP(self);
     if (orig) ((void (*)(id, SEL))orig)(self, _cmd);
     if (![self isKindOfClass:[UIViewController class]]) return;
-    if (!DAIHostVCIsWallpaperTarget(NSStringFromClass([self class]))) return;
+    if (!DAIWallpaperRoleForClassName(NSStringFromClass([self class]))) return;
     DAIApplyCustomWallpaperToViewController((UIViewController *)self);
 }
 
@@ -352,8 +369,15 @@ static void DAIGlassUpdateTabBarAppearance(UIView *bar) {
     }
     CGFloat opacity = (CGFloat)MAX(0.80, MIN(0.96, cfg.glassOpacityLevel));
     glassView.alpha = opacity;
-    // 保留清晰可见的深色磨砂胶囊，不再把底栏整个刷透明导致文字撞车
-    glassView.contentView.backgroundColor = [UIColor colorWithRed:0.07 green:0.08 blue:0.11 alpha:0.78];
+    // Keep contrast while letting each preset contribute its own restrained tint.
+    glassView.contentView.backgroundColor = DAIGlassPresetTint();
+    // Keep the glass above native backgrounds and below every known interactive tab item.
+    glassView.userInteractionEnabled = NO;
+    [bar sendSubviewToBack:glassView];
+    for (UIView *candidate in bar.subviews) {
+        NSString *name=NSStringFromClass(candidate.class);
+        if ([name containsString:@"AWENormalModeTabBarGeneralButton"] || [name containsString:@"AWENormalModeTabBarGeneralPlusInnerButton"]) [bar bringSubviewToFront:candidate];
+    }
 }
 
 static void DAI_Hook_GlassTabBarLayout(id self, SEL _cmd) {
@@ -378,6 +402,156 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
 
 #pragma mark - Liquid Glass Settings Controller
 
+@interface DAIGlassPreviewContainer : UIView
+@property (nonatomic, strong) CAGradientLayer *gradientLayer;
+@end
+
+// Beauty hub and ZIP skin manager (implemented here so the project Makefile stays unchanged).
+static NSURL *DAIThemesRootURL(void) {
+    NSURL *docs = [[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL *root = [[docs URLByAppendingPathComponent:@"QuanDouNeng" isDirectory:YES] URLByAppendingPathComponent:@"Themes" isDirectory:YES];
+    [[NSFileManager defaultManager] createDirectoryAtURL:root withIntermediateDirectories:YES attributes:nil error:nil];
+    return root;
+}
+static uint16_t DAIReadLE16(const uint8_t *p) { return (uint16_t)p[0] | ((uint16_t)p[1] << 8); }
+static uint32_t DAIReadLE32(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+typedef int (*DAIZInflateInit2)(z_streamp, int, const char *, int);
+typedef int (*DAIZInflate)(z_streamp, int);
+typedef int (*DAIZInflateEnd)(z_streamp);
+static BOOL DAIInflateRaw(const uint8_t *src, NSUInteger srcLen, uint8_t *dst, NSUInteger dstLen) {
+    static void *libz; static DAIZInflateInit2 init2; static DAIZInflate inflateFn; static DAIZInflateEnd endFn; static dispatch_once_t once;
+    dispatch_once(&once, ^{ libz = dlopen("/usr/lib/libz.1.dylib", RTLD_LAZY); if (libz) { init2=(DAIZInflateInit2)dlsym(libz,"inflateInit2_"); inflateFn=(DAIZInflate)dlsym(libz,"inflate"); endFn=(DAIZInflateEnd)dlsym(libz,"inflateEnd"); } });
+    if (!init2 || !inflateFn || !endFn || srcLen > UINT_MAX || dstLen > UINT_MAX) return NO;
+    z_stream stream = {0}; stream.next_in=(Bytef *)src; stream.avail_in=(uInt)srcLen; stream.next_out=dst; stream.avail_out=(uInt)dstLen;
+    if (init2(&stream, -MAX_WBITS, ZLIB_VERSION, (int)sizeof(z_stream)) != Z_OK) return NO;
+    int result=inflateFn(&stream,Z_FINISH); endFn(&stream); return result==Z_STREAM_END && stream.total_out==dstLen;
+}
+static BOOL DAIExtractSkinZip(NSData *data, NSURL *root, NSError **error) {
+    const uint8_t *b=data.bytes; NSUInteger len=data.length; if (len<22) return NO;
+    NSUInteger lower=len>65557?len-65557:0, eocd=NSNotFound;
+    for (NSInteger i=(NSInteger)len-22;i>=(NSInteger)lower;i--) if (b[i]==0x50&&b[i+1]==0x4b&&b[i+2]==5&&b[i+3]==6) { eocd=(NSUInteger)i; break; }
+    if (eocd==NSNotFound || eocd+22>len) return NO;
+    uint16_t count=DAIReadLE16(b+eocd+10); uint32_t cdSize=DAIReadLE32(b+eocd+12), cdOffset=DAIReadLE32(b+eocd+16);
+    if ((uint64_t)cdOffset+cdSize>len || count>4096) return NO;
+    NSUInteger pos=cdOffset; NSFileManager *fm=NSFileManager.defaultManager;
+    for (uint16_t i=0;i<count;i++) {
+        if (pos+46>len || b[pos]!=0x50||b[pos+1]!=0x4b||b[pos+2]!=1||b[pos+3]!=2) return NO;
+        uint16_t flags=DAIReadLE16(b+pos+8), method=DAIReadLE16(b+pos+10), fn=DAIReadLE16(b+pos+28), ex=DAIReadLE16(b+pos+30), cm=DAIReadLE16(b+pos+32);
+        uint32_t cs=DAIReadLE32(b+pos+20), us=DAIReadLE32(b+pos+24), local=DAIReadLE32(b+pos+42);
+        if ((flags&1) || us>128*1024*1024 || pos+46+(NSUInteger)fn+ex+cm>len || local+30>len) return NO;
+        NSString *name=[[NSString alloc] initWithBytes:b+pos+46 length:fn encoding:NSUTF8StringEncoding];
+        if (!name) name=[[NSString alloc] initWithBytes:b+pos+46 length:fn encoding:NSISOLatin1StringEncoding];
+        if (!name || [name hasPrefix:@"/"] || [name containsString:@".."] || [name containsString:@"\\"] || [name containsString:@":"]) return NO;
+        pos+=46+(NSUInteger)fn+ex+cm;
+        NSURL *dest=[root URLByAppendingPathComponent:name];
+        if ([name hasSuffix:@"/"]) { [fm createDirectoryAtURL:dest withIntermediateDirectories:YES attributes:nil error:error]; continue; }
+        if (local+30>len || b[local]!=0x50||b[local+1]!=0x4b||b[local+2]!=3||b[local+3]!=4) return NO;
+        NSUInteger dataOff=(NSUInteger)local+30+DAIReadLE16(b+local+26)+DAIReadLE16(b+local+28);
+        if (dataOff+cs>len) return NO;
+        NSData *out=nil;
+        if (method==0) out=[data subdataWithRange:NSMakeRange(dataOff,cs)];
+        else if (method==8) { NSMutableData *m=[NSMutableData dataWithLength:us]; if (DAIInflateRaw(b+dataOff,cs,m.mutableBytes,us)) out=m; }
+        else return NO;
+        if (!out) return NO;
+        [fm createDirectoryAtURL:dest.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:error];
+        if (![out writeToURL:dest options:NSDataWritingAtomic error:error]) return NO;
+    }
+    return YES;
+}
+
+@implementation DAIDouyinSkinManager
++ (NSArray<NSDictionary<NSString *,id> *> *)builtInAtmosphereSkins {
+    return @[@{@"id":@"kuromi_pink",@"name":@"库洛米·暗黑粉紫氛围",@"tint":@"#765087",@"accent":@"#F19AC7"},
+             @{@"id":@"cinnamoroll_cloud",@"name":@"玉桂狗·奶油云朵蓝氛围",@"tint":@"#83C8E3",@"accent":@"#E6F9FF"},
+             @{@"id":@"my_melody_sakura",@"name":@"美乐蒂·樱花粉糖氛围",@"tint":@"#EF9EB6",@"accent":@"#FFD8E4"}];
+}
++ (NSString *)activeSkinID { return [NSUserDefaults.standardUserDefaults stringForKey:@"qdn_active_douyin_skin_id"] ?: @""; }
++ (NSString *)iconPathForSlot:(NSString *)slot { if ([slot length]==0) return nil; NSString *p=[[[DAIThemesRootURL() URLByAppendingPathComponent:self.activeSkinID isDirectory:YES] URLByAppendingPathComponent:@"icons" isDirectory:YES] URLByAppendingPathComponent:[slot stringByAppendingPathExtension:@"png"]].path; return [NSFileManager.defaultManager fileExistsAtPath:p]?p:nil; }
++ (NSString *)wallpaperPathForRole:(NSString *)role { NSString *n=[role isEqualToString:@"profile"]?@"wallpaper_profile.jpg":@"wallpaper_message.jpg"; NSString *p=[[DAIThemesRootURL() URLByAppendingPathComponent:self.activeSkinID isDirectory:YES] URLByAppendingPathComponent:n].path; return [NSFileManager.defaultManager fileExistsAtPath:p]?p:nil; }
++ (void)installGlassPreset:(NSString *)presetID {
+    NSSet *valid=[NSSet setWithArray:@[@"off",@"dew",@"sleepy",@"cinema",@"prism"]]; NSString *chosen=[valid containsObject:presetID]?presetID:@"off";
+    [NSUserDefaults.standardUserDefaults setObject:chosen forKey:@"qdn_glass_preset_id"];
+    DAIConfig *cfg=[DAIConfig shared];
+    if ([chosen isEqualToString:@"off"]) { cfg.glassTabBarEnabled=NO; cfg.glassThemeEnabled=NO; }
+    else { cfg.glassThemeEnabled=YES; cfg.glassTabBarEnabled=YES; NSDictionary *styles=@{@"dew":@0,@"sleepy":@1,@"cinema":@3,@"prism":@2}; cfg.glassMaterialStyle=[styles[chosen] integerValue]; }
+    [DAIGlassTheme refreshAllVisibleTargets];
+}
++ (BOOL)installAndApplySkinZipAtPath:(NSString *)path themeID:(NSString *)themeID name:(NSString *)name error:(NSError **)error {
+    if (path.length==0) return NO; NSString *safeID=[themeID stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"./\\:"]];
+    if (safeID.length==0 || [safeID containsString:@".."] || [safeID containsString:@"/"] || [safeID containsString:@"\\"]) return NO;
+    NSData *zip=[NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:error]; if (!zip) return NO;
+    NSURL *root=[DAIThemesRootURL() URLByAppendingPathComponent:safeID isDirectory:YES]; [NSFileManager.defaultManager removeItemAtURL:root error:nil];
+    if (![NSFileManager.defaultManager createDirectoryAtURL:root withIntermediateDirectories:YES attributes:nil error:error]) return NO;
+    if (!DAIExtractSkinZip(zip,root,error)) { [NSFileManager.defaultManager removeItemAtURL:root error:nil]; return NO; }
+    NSData *manifestData=[NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:@"theme.json"]]; id manifest=manifestData?[NSJSONSerialization JSONObjectWithData:manifestData options:0 error:error]:nil;
+    if (![manifest isKindOfClass:NSDictionary.class]) { [NSFileManager.defaultManager removeItemAtURL:root error:nil]; return NO; }
+    NSString *manifestID=[manifest[@"id"] isKindOfClass:NSString.class]?manifest[@"id"]:safeID;
+    if (![manifestID isEqualToString:safeID]) { NSURL *target=[DAIThemesRootURL() URLByAppendingPathComponent:manifestID isDirectory:YES]; if ([manifestID containsString:@".."]||[manifestID containsString:@"/"]||[manifestID containsString:@"\\"]) return NO; [NSFileManager.defaultManager removeItemAtURL:target error:nil]; if (![NSFileManager.defaultManager moveItemAtURL:root toURL:target error:error]) return NO; }
+    [NSUserDefaults.standardUserDefaults setObject:manifestID forKey:@"qdn_active_douyin_skin_id"];
+    NSString *preset=[manifest[@"glass_preset"] isKindOfClass:NSString.class]?manifest[@"glass_preset"]:nil; if (preset) [self installGlassPreset:preset];
+    NSNumber *alpha=[manifest[@"comment_alpha"] isKindOfClass:NSNumber.class]?manifest[@"comment_alpha"]:nil; if (alpha) [NSUserDefaults.standardUserDefaults setDouble:MAX(.5,MIN(.95,alpha.doubleValue)) forKey:@"qdn_comment_alpha"];
+    [DAIGlassTheme refreshAllVisibleTargets]; [DAIGlassTheme syncCustomWallpaper]; return YES;
+}
++ (void)resetAllSkins { if(gResettingSkins)return;gResettingSkins=YES;NSUserDefaults *d=NSUserDefaults.standardUserDefaults;[d removeObjectForKey:@"qdn_active_douyin_skin_id"];[d removeObjectForKey:@"qdn_comment_alpha"];[d removeObjectForKey:@"qdn_glass_preset_id"];[d removeObjectForKey:@"qdn_custom_wallpaper_profile_path"];[d removeObjectForKey:@"qdn_custom_wallpaper_message_path"];[d removeObjectForKey:@"dai_v103_custom_wallpaper_path"];for(NSString *role in @[@"profile",@"message"])[NSFileManager.defaultManager removeItemAtPath:[[DAIThemesRootURL() URLByAppendingPathComponent:[NSString stringWithFormat:@"qdn_wallpaper_%@.jpg",role]] path] error:nil];[d synchronize];[DAIConfig shared].glassThemeEnabled=NO;[DAIConfig shared].glassTabBarEnabled=NO;[[NSNotificationCenter defaultCenter]postNotificationName:@"QDNResetAllUIAndSkinsNotification" object:nil];[DAIGlassTheme refreshAllVisibleTargets];[DAIGlassTheme syncCustomWallpaper];gResettingSkins=NO; }
++ (void)importZipAtURL:(NSURL *)url completion:(void (^)(BOOL,NSString *))completion {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{ BOOL scoped=[url startAccessingSecurityScopedResource]; NSString *tmp=[NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"zip"]]; NSError *e=nil; BOOL copied=[NSFileManager.defaultManager copyItemAtURL:url toURL:[NSURL fileURLWithPath:tmp] error:&e]; if (scoped) [url stopAccessingSecurityScopedResource]; BOOL ok=NO; if (copied) ok=[self installAndApplySkinZipAtPath:tmp themeID:NSUUID.UUID.UUIDString.lowercaseString name:url.lastPathComponent error:&e]; [NSFileManager.defaultManager removeItemAtPath:tmp error:nil]; dispatch_async(dispatch_get_main_queue(),^{ completion(ok,ok?@"皮肤包已导入并应用":(e.localizedDescription?:@"皮肤 ZIP 无效")); }); });
+}
++ (void)refreshCloudThemesWithCompletion:(void (^)(NSArray<NSDictionary<NSString *,id> *> *,NSError *))completion {
+    NSURL *u=[NSURL URLWithString:@"http://103.236.77.192:26038/themes/index.json"]; [[[NSURLSession sharedSession] dataTaskWithURL:u completionHandler:^(NSData *d,NSURLResponse *r,NSError *e){ id j=d?[NSJSONSerialization JSONObjectWithData:d options:0 error:nil]:nil; NSArray *a=[j isKindOfClass:NSDictionary.class]?j[@"themes"]:nil; dispatch_async(dispatch_get_main_queue(),^{completion(a,e);});}] resume];
+}
+@end
+
+@interface DAIBeautyHubViewController () <UIDocumentPickerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate>
+@property(nonatomic,strong) UIScrollView *beautyScroll;
+@property(nonatomic,strong) UILabel *beautyStatus;
+@end
+@implementation DAIBeautyHubViewController
+- (UIButton *)beautyButton:(NSString *)title action:(dispatch_block_t)action {
+    UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem]; [b setTitle:title forState:UIControlStateNormal]; [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal]; b.titleLabel.numberOfLines=0; b.titleLabel.textAlignment=NSTextAlignmentLeft; b.backgroundColor=[UIColor colorWithRed:0.13 green:0.15 blue:0.20 alpha:1]; b.layer.cornerRadius=14; b.contentEdgeInsets=UIEdgeInsetsMake(12,14,12,14); [b addAction:[UIAction actionWithHandler:^(__kindof UIAction *a){action();}] forControlEvents:UIControlEventTouchUpInside]; return b;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad]; self.title=@"美化"; self.view.backgroundColor=[UIColor colorWithRed:17.0/255 green:19.0/255 blue:26.0/255 alpha:1]; self.view.opaque=YES;
+    self.beautyScroll=[UIScrollView new];self.beautyScroll.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:self.beautyScroll];[NSLayoutConstraint activateConstraints:@[[self.beautyScroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],[self.beautyScroll.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],[self.beautyScroll.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],[self.beautyScroll.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor]]];
+    UIStackView *stack=[UIStackView new];stack.translatesAutoresizingMaskIntoConstraints=NO; stack.axis=UILayoutConstraintAxisVertical; stack.spacing=10; [self.beautyScroll addSubview:stack];[NSLayoutConstraint activateConstraints:@[[stack.topAnchor constraintEqualToAnchor:self.beautyScroll.contentLayoutGuide.topAnchor constant:16],[stack.leadingAnchor constraintEqualToAnchor:self.beautyScroll.contentLayoutGuide.leadingAnchor constant:16],[stack.trailingAnchor constraintEqualToAnchor:self.beautyScroll.contentLayoutGuide.trailingAnchor constant:-16],[stack.bottomAnchor constraintEqualToAnchor:self.beautyScroll.contentLayoutGuide.bottomAnchor constant:-16],[stack.widthAnchor constraintEqualToAnchor:self.beautyScroll.frameLayoutGuide.widthAnchor constant:-32]]];
+    self.beautyStatus=[UILabel new]; self.beautyStatus.textColor=[UIColor colorWithWhite:.82 alpha:1]; self.beautyStatus.numberOfLines=0; self.beautyStatus.font=[UIFont systemFontOfSize:13]; self.beautyStatus.text=@"皮肤和玻璃效果只作用于抖音界面；插件设置始终保持深炭色。"; [stack addArrangedSubview:self.beautyStatus];
+    [stack addArrangedSubview:[self beautyButton:@"抖音主题皮肤 · 云端与本地 ZIP" action:^{[self refreshCloud];}]];
+    for (NSDictionary *skin in DAIDouyinSkinManager.builtInAtmosphereSkins) [stack addArrangedSubview:[self beautyButton:skin[@"name"] action:^{[NSUserDefaults.standardUserDefaults setObject:skin[@"id"] forKey:@"qdn_active_douyin_skin_id"];[DAIConfig shared].glassThemeEnabled=YES;[DAIConfig shared].glassTabBarEnabled=YES;[DAIGlassTheme refreshAllVisibleTargets];self.beautyStatus.text=[NSString stringWithFormat:@"已应用 %@",skin[@"name"]];}]];
+    for (NSArray *preset in @[@[@"dew",@"露珠清透"],@[@"sleepy",@"睡眠液态"],@[@"cinema",@"曜影电影"],@[@"prism",@"棱镜透镜"]]) [stack addArrangedSubview:[self beautyButton:[NSString stringWithFormat:@"液态玻璃 · %@",preset[1]] action:^{[DAIDouyinSkinManager installGlassPreset:preset[0]]; self.beautyStatus.text=[NSString stringWithFormat:@"已应用 %@",preset[1]];}]];
+    UISlider *alpha=[UISlider new]; alpha.minimumValue=.5; alpha.maximumValue=.95; alpha.value=MAX(.5,MIN(.95,(float)[NSUserDefaults.standardUserDefaults doubleForKey:@"qdn_comment_alpha"])); [alpha addTarget:self action:@selector(alphaChanged:) forControlEvents:UIControlEventValueChanged]; [stack addArrangedSubview:alpha];
+    [stack addArrangedSubview:[self beautyButton:@"导入本地 ZIP 皮肤包" action:^{UIDocumentPickerViewController *p=[[UIDocumentPickerViewController alloc]initWithDocumentTypes:@[@"public.zip-archive"] inMode:UIDocumentPickerModeImport];p.delegate=self;[self presentViewController:p animated:YES completion:nil];}]];
+    [stack addArrangedSubview:[self beautyButton:@"选择主页或消息页壁纸" action:^{[self chooseWallpaper];}]];
+    [stack addArrangedSubview:[self beautyButton:@"清除自选壁纸" action:^{[NSUserDefaults.standardUserDefaults removeObjectForKey:@"qdn_custom_wallpaper_profile_path"];[NSUserDefaults.standardUserDefaults removeObjectForKey:@"qdn_custom_wallpaper_message_path"];[NSUserDefaults.standardUserDefaults removeObjectForKey:@"dai_v103_custom_wallpaper_path"];for(NSString *role in @[@"profile",@"message"])[NSFileManager.defaultManager removeItemAtPath:[[DAIThemesRootURL() URLByAppendingPathComponent:[NSString stringWithFormat:@"qdn_wallpaper_%@.jpg",role]] path] error:nil];[DAIGlassTheme syncCustomWallpaper];self.beautyStatus.text=@"自选壁纸已清除";}]];
+    [stack addArrangedSubview:[self beautyButton:@"底部导航栏隐藏设置" action:^{UIViewController *v=[DAIGlassTheme createBottomBarCleanerSettingsViewController];[self.navigationController pushViewController:v animated:YES];}]];
+    [stack addArrangedSubview:[self beautyButton:@"顶部频道隐藏设置" action:^{Class c=NSClassFromString(@"DAITopBarCleaner");SEL s=NSSelectorFromString(@"createSettingsViewController");if(c&&[c respondsToSelector:s]){UIViewController *v=((id(*)(id,SEL))objc_msgSend)(c,s);[self.navigationController pushViewController:v animated:YES];}}]];
+    [stack addArrangedSubview:[self beautyButton:@"还原抖音默认外观" action:^{[DAIDouyinSkinManager resetAllSkins];self.beautyStatus.text=@"抖音底栏、玻璃和自选壁纸已还原";}]];
+}
+- (void)alphaChanged:(UISlider *)s { [NSUserDefaults.standardUserDefaults setDouble:s.value forKey:@"qdn_comment_alpha"]; }
+- (void)chooseWallpaper { UIAlertController *a=[UIAlertController alertControllerWithTitle:@"壁纸位置" message:@"选择要设置的抖音页面" preferredStyle:UIAlertControllerStyleActionSheet]; for(NSString *role in @[@"profile",@"message"]) [a addAction:[UIAlertAction actionWithTitle:[role isEqual:@"profile"]?@"个人主页":@"消息列表" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x){objc_setAssociatedObject(self,@selector(imagePickerController:didFinishPickingMediaWithInfo:),role,OBJC_ASSOCIATION_COPY_NONATOMIC);UIImagePickerController *p=[UIImagePickerController new];p.delegate=self;p.sourceType=UIImagePickerControllerSourceTypePhotoLibrary;[self presentViewController:p animated:YES completion:nil];}]];[a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];a.popoverPresentationController.sourceView=self.view;a.popoverPresentationController.sourceRect=CGRectMake(self.view.bounds.size.width*.5,self.view.bounds.size.height*.5,1,1);[self presentViewController:a animated:YES completion:nil]; }
+- (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey,id> *)info { UIImage *image=info[UIImagePickerControllerOriginalImage]; NSString *role=objc_getAssociatedObject(self,@selector(imagePickerController:didFinishPickingMediaWithInfo:))?:@"profile"; NSString *path=[[DAIThemesRootURL() URLByAppendingPathComponent:[NSString stringWithFormat:@"qdn_wallpaper_%@.jpg",role]] path]; BOOL ok=[UIImageJPEGRepresentation(image,.92) writeToFile:path atomically:YES]; [NSUserDefaults.standardUserDefaults setObject:path forKey:[role isEqual:@"profile"]?@"qdn_custom_wallpaper_profile_path":@"qdn_custom_wallpaper_message_path"]; [picker dismissViewControllerAnimated:YES completion:^{[DAIGlassTheme syncCustomWallpaper]; self.beautyStatus.text=ok?@"自选壁纸已应用":@"壁纸保存失败";}]; }
+- (void)imagePickerControllerDidCancel:(UIImagePickerController *)picker {[picker dismissViewControllerAnimated:YES completion:nil];}
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls { if(urls.firstObject)[DAIDouyinSkinManager importZipAtURL:urls.firstObject completion:^(BOOL ok,NSString *m){self.beautyStatus.text=m;}]; }
+- (void)refreshCloud { [DAIDouyinSkinManager refreshCloudThemesWithCompletion:^(NSArray<NSDictionary<NSString *,id> *> *themes,NSError *error){ if(error||themes.count==0){self.beautyStatus.text=error.localizedDescription?:@"云端暂时没有皮肤";return;} UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Muse 皮肤商店" message:@"选择一套皮肤下载并应用" preferredStyle:UIAlertControllerStyleActionSheet]; for(NSDictionary *item in themes){NSString *title=item[@"name"]?:item[@"id"]?:@"Douyin Skin";[a addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *x){NSString *raw=item[@"zip_url"]?:@"";NSURL *u=[NSURL URLWithString:raw];if(u&&!u.scheme){u=[NSURL URLWithString:raw relativeToURL:[NSURL URLWithString:@"http://103.236.77.192:26038"]].absoluteURL;}if(!u)return;[[[NSURLSession sharedSession]downloadTaskWithURL:u completionHandler:^(NSURL *tmp,NSURLResponse *r,NSError *e){NSInteger status=[(NSHTTPURLResponse *)r statusCode];NSError *installError=e;BOOL ok=tmp&&status==200&&[DAIDouyinSkinManager installAndApplySkinZipAtPath:tmp.path themeID:item[@"id"]?:NSUUID.UUID.UUIDString name:title error:&installError];dispatch_async(dispatch_get_main_queue(),^{self.beautyStatus.text=ok?[NSString stringWithFormat:@"已应用 %@",title]:(installError.localizedDescription?:[NSString stringWithFormat:@"下载失败（HTTP %ld）",(long)status]);});}] resume];}]];}[a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];a.popoverPresentationController.sourceView=self.view;a.popoverPresentationController.sourceRect=CGRectMake(self.view.bounds.size.width*.5,self.view.bounds.size.height*.5,1,1);[self presentViewController:a animated:YES completion:nil];}]; }
+@end
+@implementation DAIGlassPreviewContainer
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        _gradientLayer = [CAGradientLayer layer];
+        _gradientLayer.cornerRadius = 18.0;
+        _gradientLayer.colors = @[(id)[UIColor colorWithRed:0.14 green:0.19 blue:0.32 alpha:1].CGColor,
+                                  (id)[UIColor colorWithRed:0.34 green:0.20 blue:0.12 alpha:1].CGColor,
+                                  (id)[UIColor colorWithRed:0.10 green:0.22 blue:0.26 alpha:1].CGColor];
+        _gradientLayer.startPoint = CGPointMake(0, 0);
+        _gradientLayer.endPoint = CGPointMake(1, 1);
+        [self.layer insertSublayer:_gradientLayer atIndex:0];
+    }
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.gradientLayer.frame = CGRectInset(self.bounds, 16.0, 10.0);
+}
+@end
+
 @interface DAIGlassSettingsVC : UITableViewController
 @property (nonatomic, strong) UIVisualEffectView *previewGlass;
 @property (nonatomic, strong) UILabel *previewTitleLabel;
@@ -401,21 +575,9 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
 
 - (void)buildLivePreviewHeader {
     CGFloat w = MAX(1.0, self.tableView.bounds.size.width);
-    UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 126.0)];
+    DAIGlassPreviewContainer *container = [[DAIGlassPreviewContainer alloc] initWithFrame:CGRectMake(0, 0, w, 126.0)];
     container.backgroundColor = [UIColor clearColor];
-
-    CAGradientLayer *grad = [CAGradientLayer layer];
-    grad.frame = CGRectMake(16.0, 10.0, w - 32.0, 106.0);
-    grad.cornerRadius = 18.0;
-    grad.colors = @[
-        (id)[UIColor colorWithRed:0.14 green:0.19 blue:0.32 alpha:1.0].CGColor,
-        (id)[UIColor colorWithRed:0.34 green:0.20 blue:0.12 alpha:1.0].CGColor,
-        (id)[UIColor colorWithRed:0.10 green:0.22 blue:0.26 alpha:1.0].CGColor
-    ];
-    grad.startPoint = CGPointMake(0, 0);
-    grad.endPoint = CGPointMake(1, 1);
-    [container.layer addSublayer:grad];
-    self.previewGradientLayer = grad;
+    self.previewGradientLayer = container.gradientLayer;
 
     DAIConfig *cfg = [DAIConfig shared];
     UIVisualEffectView *gv = [DAIGlassTheme makeGlassEffectViewWithCornerRadius:16.0 style:cfg.glassMaterialStyle];
@@ -886,6 +1048,26 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
 
 + (void)installIfEnabled {
     DAIGlassInitOnce();
+    static dispatch_once_t resetObserverToken;
+    dispatch_once(&resetObserverToken, ^{
+        [[NSNotificationCenter defaultCenter] addObserverForName:@"QDNResetAllUIAndSkinsNotification" object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+            if(gResettingSkins)return;
+            gResettingSkins=YES;
+            NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+            [defaults removeObjectForKey:@"qdn_active_douyin_skin_id"];
+            [defaults removeObjectForKey:@"qdn_glass_preset_id"];
+            [defaults removeObjectForKey:@"qdn_comment_alpha"];
+            [defaults removeObjectForKey:@"qdn_custom_wallpaper_profile_path"];
+            [defaults removeObjectForKey:@"qdn_custom_wallpaper_message_path"];
+            [defaults removeObjectForKey:@"dai_v103_custom_wallpaper_path"];
+            for(NSString *role in @[@"profile",@"message"]) [NSFileManager.defaultManager removeItemAtPath:[[DAIThemesRootURL() URLByAppendingPathComponent:[NSString stringWithFormat:@"qdn_wallpaper_%@.jpg",role]] path] error:nil];
+            [DAIConfig shared].glassThemeEnabled=NO;
+            [DAIConfig shared].glassTabBarEnabled=NO;
+            [DAIGlassTheme refreshAllVisibleTargets];
+            [DAIGlassTheme syncCustomWallpaper];
+            gResettingSkins=NO;
+        }];
+    });
     [self syncCustomWallpaper];
     if (gDAIGlassHooksInstalled) {
         [self refreshAllVisibleTargets];
@@ -940,19 +1122,14 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
 
 + (void)syncCustomWallpaper {
     DAIGlassInitOnce();
-    int classCount = objc_getClassList(NULL, 0);
-    if (classCount > 0) {
-        Class *classes = (__unsafe_unretained Class *)calloc((size_t)classCount, sizeof(Class));
-        int actualCount = objc_getClassList(classes, classCount);
-        for (int i = 0; i < actualCount; i++) {
-            Class cls = classes[i];
-            NSString *name = cls ? NSStringFromClass(cls) : @"";
-            if (!DAIHostVCIsWallpaperTarget(name) || ![cls isSubclassOfClass:[UIViewController class]]) continue;
-            if (gOrigDAIWallpaperLayoutByClass[name]) continue;
-            IMP prev = DAISafeSwizzleAllowInherited(cls, @selector(viewDidLayoutSubviews), NO, 'v', "", (IMP)DAI_Hook_HostWallpaperViewDidLayout);
-            if (prev) gOrigDAIWallpaperLayoutByClass[name] = [NSValue valueWithPointer:prev];
-        }
-        free(classes);
+    // Explicitly swizzle only the three observed top-level page classes. Direct-only
+    // swizzling prevents a child hook from chaining back into a hooked parent hook.
+    NSArray<NSString *> *names = @[@"AWEUserHomeViewControllerV2", @"AWEIMMessageListViewController", @"IESIMMessageListViewController"];
+    for (NSString *name in names) {
+        Class cls = NSClassFromString(name);
+        if (!cls || ![cls isSubclassOfClass:[UIViewController class]] || gOrigDAIWallpaperLayoutByClass[name]) continue;
+        IMP prev = DAISafeSwizzle(cls, @selector(viewDidLayoutSubviews), NO, 'v', "", (IMP)DAI_Hook_HostWallpaperViewDidLayout);
+        if (prev) gOrigDAIWallpaperLayoutByClass[name] = [NSValue valueWithPointer:prev];
     }
     dispatch_async(dispatch_get_main_queue(), ^{
         UIWindow *window = [DAIVideoExtractor activeKeyWindow];
@@ -962,7 +1139,7 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
         while (queue.count > 0) {
             UIViewController *vc = queue.firstObject;
             [queue removeObjectAtIndex:0];
-            if (DAIHostVCIsWallpaperTarget(NSStringFromClass([vc class]))) DAIApplyCustomWallpaperToViewController(vc);
+            if (DAIWallpaperRoleForClassName(NSStringFromClass([vc class]))) DAIApplyCustomWallpaperToViewController(vc);
             if (vc.presentedViewController) [queue addObject:vc.presentedViewController];
             if ([vc isKindOfClass:[UINavigationController class]]) [queue addObjectsFromArray:((UINavigationController *)vc).viewControllers];
             if ([vc isKindOfClass:[UITabBarController class]]) [queue addObjectsFromArray:((UITabBarController *)vc).viewControllers ?: @[]];
