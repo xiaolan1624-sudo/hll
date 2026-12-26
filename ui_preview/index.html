@@ -848,14 +848,14 @@ const ELEMENTS = {
   "sys_ai": { screen: "tab_system", label: "AI 视频助手", title: "AI 视频助手（Keychain 加密）", sub: "Gemini / GPT / DeepSeek 多模型总结", source: "Sources/DAISettingsController.m -> DAIAIHubSettingsViewController" },
   "sys_local_dir": { screen: "tab_system", label: "专属沙盒文件夹管理（需求9）", title: "本地配置与日志管理目录", sub: "统一保存在抖音沙盒 Documents/QuanDouNeng/（含配置备份 JSON 与运行日志）", source: "Sources/DAIConfig.m + Sources/DAIDiagnosticLog.m -> dedicatedStorageDirectory" },
   "sys_backup": { screen: "tab_system", label: "配置导入与导出（留UI内）", title: "配置 JSON 导入 / 导出备份", sub: "一键导出到沙盒目录/剪贴板，换机不丢设置", source: "Sources/DAISettingsController.m -> DAIConfigBackupViewController" },
-  "sys_server": { screen: "tab_system", label: "作者公告与更新检测", title: "作者最新公告与检查更新", sub: "对接 Muse 国内服务器（更新校验 + 公告弹窗）", source: "Sources/DAIServerClient.m" },
-  "sys_logs": { screen: "tab_system", label: "运行日志与 41.6 命中探测", title: "运行日志与 41.6.0 命中探测", sub: "一键复制排查日志，同时保存在专属沙盒日志文件夹", source: "Sources/DAIDiagnosticLog.m -> DAICopyableRunLogViewController" },
+  "sys_server": { screen: "tab_system", label: "作者公告与更新检测", title: "作者最新公告与检查更新", sub: "连接云端服务器（版本更新校验 + 公告弹窗）", source: "Sources/DAIServerClient.m" },
+  "sys_logs": { screen: "tab_system", label: "全能日志与抖音 Hook 全量扫描", title: "全能日志 · 抖音 Hook 接口全量扫描", sub: "全量扫描抖音所有核心类与方法签名 + 完整模块命中日志（可复制/导出 .txt）", source: "Sources/DAIDiagnosticLog.m -> DAICopyableRunLogViewController + fullDouyinHookScan" },
   "sys_about": { screen: "tab_system", label: "TG 频道与关于", title: "官方 TG 频道 / 更新日志 / 关于", sub: "作者 @TOPgghY · 留言更新请进 TG 频道", source: "Sources/DAISettingsController.m -> DAIAboutViewController" },
 
   // === 弹窗与专项页面 ===
   "floating_ball_icon": { screen: "tab_home", label: "自定义圆形悬浮球图标（需求3）", title: "用户上传圆形头像悬浮球", sub: "已裁切为 180×180 透明圆图 assets/floating_ball_icon_circle.png，直接内置到 dylib", source: "Sources/DAIFloatingBall.m -> DAIFloatingBallButton (内置 assets/floating_ball_icon_circle.b64.txt)" },
   "ov_lp_card": { screen: "ov_longpress", label: "长按视频快捷卡片（修图1宽屏溢出）", title: "自适应宽度长按快捷卡片", sub: "根据 tableHeaderView 实际宽度动态排版，左右留齐 16pt 边距不再截断", source: "Sources/DAILongPressInjector.m -> DAILongPressCardHeaderView.layoutSubviews" },
-  "ov_saver_card": { screen: "ov_saver", label: "视频无感无水印下载提示（需求2）", title: "点击即自动下载（无感双保险）", sub: "优先本机直链，失败静默切 Muse 服务器 /api/parse，无需用户多点一步", source: "Sources/DAIMediaSaver.m -> downloadCurrentVideoSeamlessly" },
+  "ov_saver_card": { screen: "ov_saver", label: "视频无感无水印下载提示（需求2）", title: "点击即自动下载（无感双保险）", sub: "优先本机直链，失败静默切云端服务器 /api/parse，无需用户多点一步", source: "Sources/DAIMediaSaver.m -> downloadCurrentVideoSeamlessly" },
   "ov_album_card": { screen: "ov_album_picker", label: "图集左右滑动多选保存弹窗（需求2）", title: "图集预览与多选保存", sub: "左右滑动翻页 · 单选/多选勾选 · 支持保存当前图 / 保存已选 / 保存全部", source: "Sources/DAIMediaSaver.m -> DAIAlbumPreviewPickerViewController" },
   "ov_notice_card": { screen: "ov_notice", label: "启动须知弹窗（95% 深色不透明）", title: "使用须知 / 关注 @TOPgghY 解锁", sub: "95% 深炭不透明底板，彻底解决图4叠字看不清", source: "Sources/DAINoticeView.m + Sources/DAIAuthorGate.m" },
   "ov_pack_editor": { screen: "ov_shortcut_editor", label: "快捷场景包编辑器", title: "自定义快捷指令包（类似苹果自动化）", sub: "选择单个功能或勾选多个功能打包成首页 2x2 格子，也支持一键导入当前已开功能", source: "Sources/DAISettingsController.m -> DAIShortcutPackEditorVC (待 GPT 实现)" }
@@ -1089,8 +1089,8 @@ function renderScreen() {
         ${rowHTML("sys_ai", "✨", '<span class="row-val muted">Keychain ›</span>')}
         ${rowHTML("sys_local_dir", "🗂", '<span class="row-val">专属目录 ›</span>')}
         ${rowHTML("sys_backup", "💾", '<span class="row-val muted">导入/导出 ›</span>')}
-        ${rowHTML("sys_server", "📢", '<span class="row-val">Muse云端 ›</span>')}
-        ${rowHTML("sys_logs", "📋", '<span class="row-val">可复制 ›</span>')}
+        ${rowHTML("sys_server", "📢", '<span class="row-val">服务器 ›</span>')}
+        ${rowHTML("sys_logs", "📋", '<span class="row-val">全量扫描 ›</span>')}
         ${rowHTML("sys_about", "ℹ️", '<span class="row-val muted">v1.0.3 ›</span>')}
       </div>
     `;
