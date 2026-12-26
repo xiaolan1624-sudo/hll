@@ -11,11 +11,14 @@
 
 static const NSInteger kDAIGlassPillTag = 0x484A474C; // 'HJGL'
 static const NSInteger kDAIGlassSurfaceTag = 0x484A4753; // 'HJGS'
+static const NSInteger kDAIHostWallpaperTag = 0x51444E57; // 'QDNW'
 static const char kDAIBottomBarHiddenByUsKey = 0;
+static const char kDAIBottomBarOriginalIconKey = 0;
 static BOOL gDAIGlassHooksInstalled = NO;
 static NSHashTable<UIView *> *gDAIGlassTabBars = nil;
 static NSMutableDictionary<NSString *, NSValue *> *gOrigDAIGlassTabBarLayoutByClass = nil;
 static NSMutableDictionary<NSString *, NSValue *> *gOrigDAIGlassTabBarDidMoveByClass = nil;
+static NSMutableDictionary<NSString *, NSValue *> *gOrigDAIWallpaperLayoutByClass = nil;
 static NSString *gDAILastBottomBarSnapshot = nil;
 static BOOL gDAIBottomBarLoggedOnce = NO;
 
@@ -25,6 +28,7 @@ static void DAIGlassInitOnce(void) {
         gDAIGlassTabBars = [NSHashTable weakObjectsHashTable];
         gOrigDAIGlassTabBarLayoutByClass = [NSMutableDictionary dictionary];
         gOrigDAIGlassTabBarDidMoveByClass = [NSMutableDictionary dictionary];
+        gOrigDAIWallpaperLayoutByClass = [NSMutableDictionary dictionary];
     });
 }
 
@@ -38,6 +42,16 @@ static IMP DAIGlassPreviousTabBarIMP(NSMutableDictionary<NSString *, NSValue *> 
     return NULL;
 }
 
+static IMP DAIWallpaperPreviousIMP(id instance) {
+    Class cls = object_getClass(instance);
+    while (cls) {
+        NSValue *value = gOrigDAIWallpaperLayoutByClass[NSStringFromClass(cls)];
+        if (value) return (IMP)value.pointerValue;
+        cls = class_getSuperclass(cls);
+    }
+    return NULL;
+}
+
 #pragma mark - Native UIGlassEffect (iOS 26/27+) & Optical Blur Fallback
 
 static UIVisualEffect *DAIGlassCreateEffect(NSInteger materialStyle) {
@@ -45,11 +59,11 @@ static UIVisualEffect *DAIGlassCreateEffect(NSInteger materialStyle) {
     UIBlurEffectStyle blurStyle = UIBlurEffectStyleSystemChromeMaterialDark;
     NSInteger appearance = [DAIConfig shared].glassAppearanceMode;
     if (appearance == 1) {
-        blurStyle = (materialStyle == 2) ? UIBlurEffectStyleSystemMaterialLight : UIBlurEffectStyleSystemThinMaterialLight;
+        NSArray<NSNumber *> *lightStyles = @[@(UIBlurEffectStyleSystemUltraThinMaterialLight), @(UIBlurEffectStyleSystemThinMaterialLight), @(UIBlurEffectStyleSystemMaterialLight), @(UIBlurEffectStyleSystemChromeMaterialLight)];
+        blurStyle = (UIBlurEffectStyle)[lightStyles[(NSUInteger)MAX(0, MIN(3, materialStyle))] integerValue];
     } else {
-        blurStyle = (materialStyle == 0) ? UIBlurEffectStyleSystemThickMaterialDark :
-                    (materialStyle == 1) ? UIBlurEffectStyleSystemMaterialDark :
-                                           UIBlurEffectStyleSystemChromeMaterialDark;
+        NSArray<NSNumber *> *darkStyles = @[@(UIBlurEffectStyleSystemUltraThinMaterialDark), @(UIBlurEffectStyleSystemThinMaterialDark), @(UIBlurEffectStyleSystemMaterialDark), @(UIBlurEffectStyleSystemChromeMaterialDark)];
+        blurStyle = (UIBlurEffectStyle)[darkStyles[(NSUInteger)MAX(0, MIN(3, materialStyle))] integerValue];
     }
     return [UIBlurEffect effectWithStyle:blurStyle];
 }
@@ -95,6 +109,33 @@ static void DAIBottomBarHideRedDotsInView(UIView *v, BOOL hide, NSInteger depth)
             DAIBottomBarHideRedDotsInView(sub, hide, depth + 1);
         }
     }
+}
+
+static void DAIBottomBarSetIconInTree(UIView *view, UIImage *icon, BOOL enabled, NSInteger depth) {
+    if (!view || depth > 5) return;
+    UIImage *original = objc_getAssociatedObject(view, &kDAIBottomBarOriginalIconKey);
+    if ([view isKindOfClass:[UIButton class]]) {
+        UIButton *button = (UIButton *)view;
+        UIImage *current = [button imageForState:UIControlStateNormal];
+        if (!original && current) {
+            original = current;
+            objc_setAssociatedObject(view, &kDAIBottomBarOriginalIconKey, original, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (enabled && icon) [button setImage:icon forState:UIControlStateNormal];
+        else if (original) [button setImage:original forState:UIControlStateNormal];
+        return;
+    }
+    if ([view isKindOfClass:[UIImageView class]]) {
+        UIImageView *imageView = (UIImageView *)view;
+        if (!original && imageView.image) {
+            original = imageView.image;
+            objc_setAssociatedObject(view, &kDAIBottomBarOriginalIconKey, original, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (enabled && icon) imageView.image = icon;
+        else if (original) imageView.image = original;
+        return;
+    }
+    for (UIView *sub in view.subviews) DAIBottomBarSetIconInTree(sub, icon, enabled, depth + 1);
 }
 
 static void DAIGlassApplyBottomBarCleaner(UIView *bar) {
@@ -166,6 +207,20 @@ static void DAIGlassApplyBottomBarCleaner(UIView *bar) {
                        [joined containsString:@"拍摄"] || [joined containsString:@"发布"] ||
                        (texts.count == 0 && candidates.count >= 4 && i == candidates.count / 2));
 
+        BOOL isKnownDouyinButton = [cls containsString:@"AWENormalModeTabBarGeneralButton"] ||
+                                   [cls containsString:@"AWENormalModeTabBarGeneralPlusInnerButton"];
+        if (isKnownDouyinButton) {
+            NSString *symbol = nil;
+            if (isPlus) symbol = @"plus";
+            else if (isHome) symbol = @"house.fill";
+            else if (isMe) symbol = @"person.crop.circle.fill";
+            else if ([joined containsString:@"朋友"] || [clsLow containsString:@"friend"]) symbol = @"person.2.fill";
+            else if ([joined containsString:@"消息"] || [clsLow containsString:@"message"]) symbol = @"bubble.left.and.bubble.right.fill";
+            else if ([joined containsString:@"商城"] || [clsLow containsString:@"mall"] || [clsLow containsString:@"shop"]) symbol = @"bag.fill";
+            UIImage *replacement = symbol.length ? [UIImage systemImageNamed:symbol] : nil;
+            DAIBottomBarSetIconInTree(btn, replacement, cfg.bottomBarReplaceIcons, 0);
+        }
+
         BOOL shouldHide = NO;
         if (enabled && !isHome && !isMe) {
             if (cfg.bottomBarHideShop && ([joined containsString:@"商城"] || [clsLow containsString:@"mall"] || [clsLow containsString:@"shop"] || [clsLow containsString:@"ecom"])) shouldHide = YES;
@@ -218,6 +273,48 @@ static void DAIGlassApplyBottomBarCleaner(UIView *bar) {
         gDAIBottomBarLoggedOnce = YES;
         [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"底栏探测命中：%@", gDAILastBottomBarSnapshot]];
     }
+}
+
+static BOOL DAIHostVCIsWallpaperTarget(NSString *className) {
+    if ([className hasPrefix:@"DAI"]) return NO;
+    NSString *low = className.lowercaseString;
+    return [low containsString:@"profile"] || [low containsString:@"userhome"] ||
+           [low containsString:@"immessage"] || [low containsString:@"messagelist"] ||
+           [low containsString:@"messagebase"];
+}
+
+static void DAIApplyCustomWallpaperToViewController(UIViewController *vc) {
+    if (![vc isKindOfClass:[UIViewController class]] || !vc.isViewLoaded) return;
+    NSString *path = [[NSUserDefaults standardUserDefaults] stringForKey:@"dai_v103_custom_wallpaper_path"];
+    UIImage *image = path.length > 0 ? [UIImage imageWithContentsOfFile:path] : nil;
+    UIView *root = vc.view;
+    UIView *old = [root viewWithTag:kDAIHostWallpaperTag];
+    if (!image) {
+        [old removeFromSuperview];
+        return;
+    }
+    UIImageView *wallpaper = [old isKindOfClass:[UIImageView class]] ? (UIImageView *)old : nil;
+    if (!wallpaper) {
+        wallpaper = [[UIImageView alloc] initWithFrame:root.bounds];
+        wallpaper.tag = kDAIHostWallpaperTag;
+        wallpaper.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        wallpaper.contentMode = UIViewContentModeScaleAspectFill;
+        wallpaper.clipsToBounds = YES;
+        wallpaper.userInteractionEnabled = NO;
+        [root insertSubview:wallpaper atIndex:0];
+    }
+    wallpaper.image = image;
+    wallpaper.alpha = 0.32;
+    root.backgroundColor = [UIColor clearColor];
+    [root sendSubviewToBack:wallpaper];
+}
+
+static void DAI_Hook_HostWallpaperViewDidLayout(id self, SEL _cmd) {
+    IMP orig = DAIWallpaperPreviousIMP(self);
+    if (orig) ((void (*)(id, SEL))orig)(self, _cmd);
+    if (![self isKindOfClass:[UIViewController class]]) return;
+    if (!DAIHostVCIsWallpaperTarget(NSStringFromClass([self class]))) return;
+    DAIApplyCustomWallpaperToViewController((UIViewController *)self);
 }
 
 static void DAIGlassUpdateTabBarAppearance(UIView *bar) {
@@ -285,6 +382,7 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
 @property (nonatomic, strong) UIVisualEffectView *previewGlass;
 @property (nonatomic, strong) UILabel *previewTitleLabel;
 @property (nonatomic, strong) UILabel *previewSubLabel;
+@property (nonatomic, strong) CAGradientLayer *previewGradientLayer;
 @end
 
 @implementation DAIGlassSettingsVC
@@ -302,7 +400,7 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
 }
 
 - (void)buildLivePreviewHeader {
-    CGFloat w = MAX(320.0, self.view.bounds.size.width);
+    CGFloat w = MAX(1.0, self.tableView.bounds.size.width);
     UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 126.0)];
     container.backgroundColor = [UIColor clearColor];
 
@@ -317,6 +415,7 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
     grad.startPoint = CGPointMake(0, 0);
     grad.endPoint = CGPointMake(1, 1);
     [container.layer addSublayer:grad];
+    self.previewGradientLayer = grad;
 
     DAIConfig *cfg = [DAIConfig shared];
     UIVisualEffectView *gv = [DAIGlassTheme makeGlassEffectViewWithCornerRadius:16.0 style:cfg.glassMaterialStyle];
@@ -341,6 +440,23 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
 
     self.tableView.tableHeaderView = container;
     [self updateLivePreview];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    UIView *header = self.tableView.tableHeaderView;
+    CGFloat width = self.tableView.bounds.size.width;
+    if (!header || width <= 0.0) return;
+    if (fabs(header.frame.size.width - width) > 0.5) {
+        CGRect f = header.frame;
+        f.size.width = width;
+        header.frame = f;
+        self.tableView.tableHeaderView = header;
+    }
+    self.previewGradientLayer.frame = CGRectMake(16.0, 10.0, MAX(0.0, width - 32.0), 106.0);
+    self.previewGlass.frame = CGRectMake(28.0, 22.0, MAX(0.0, width - 56.0), 82.0);
+    self.previewTitleLabel.frame = CGRectMake(16.0, 16.0, MAX(0.0, self.previewGlass.bounds.size.width - 32.0), 24.0);
+    self.previewSubLabel.frame = CGRectMake(16.0, 44.0, MAX(0.0, self.previewGlass.bounds.size.width - 32.0), 20.0);
 }
 
 - (void)updateLivePreview {
@@ -400,8 +516,8 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
         if (indexPath.row == 0) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
             cell.textLabel.text = @"液态材质风格";
-            NSArray *styles = @[@"清透液态", @"柔和液态", @"经典磨砂"];
-            NSInteger idx = MAX(0, MIN(2, cfg.glassMaterialStyle));
+            NSArray *styles = @[@"露珠清透", @"睡眠液态", @"曜影电影", @"棱镜透镜"];
+            NSInteger idx = MAX(0, MIN(3, cfg.glassMaterialStyle));
             cell.detailTextLabel.text = styles[(NSUInteger)idx];
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
             return cell;
@@ -446,7 +562,7 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section == 1 && indexPath.row == 0) {
         UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"选择液态材质风格" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-        NSArray *styles = @[@"清透液态", @"柔和液态", @"经典磨砂"];
+        NSArray *styles = @[@"露珠清透", @"睡眠液态", @"曜影电影", @"棱镜透镜"];
         for (NSInteger i = 0; i < (NSInteger)styles.count; i++) {
             [sheet addAction:[UIAlertAction actionWithTitle:styles[(NSUInteger)i] style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
                 [DAIConfig shared].glassMaterialStyle = i;
@@ -677,7 +793,7 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 1 : 6;
+    return section == 0 ? 1 : 7;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -710,10 +826,14 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
         cell.textLabel.text = @"隐藏「消息」按钮";
         cell.detailTextLabel.text = @"纯刷视频模式下可隐藏私信 Tab";
         cell.accessoryView = [DAITheme amberSwitchOn:cfg.bottomBarHideMessage target:self action:@selector(toggleMsg:)];
-    } else {
+    } else if (indexPath.row == 5) {
         cell.textLabel.text = @"隐藏底栏未读红点与角标";
         cell.detailTextLabel.text = @"清理底栏所有红点提示";
         cell.accessoryView = [DAITheme amberSwitchOn:cfg.bottomBarHideRedDot target:self action:@selector(toggleRedDot:)];
+    } else {
+        cell.textLabel.text = @"替换为清晰简洁的底栏图标";
+        cell.detailTextLabel.text = @"仅替换识别到的 41.6.0 底栏按钮图标";
+        cell.accessoryView = [DAITheme amberSwitchOn:cfg.bottomBarReplaceIcons target:self action:@selector(toggleIcons:)];
     }
     return cell;
 }
@@ -730,6 +850,7 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
 - (void)togglePlus:(UISwitch *)sw { [DAIConfig shared].bottomBarHideShootPlus = sw.on; if (sw.on) [DAIConfig shared].bottomBarCleanerEnabled = YES; [self applyAndReload]; [self.tableView reloadData]; }
 - (void)toggleMsg:(UISwitch *)sw { [DAIConfig shared].bottomBarHideMessage = sw.on; if (sw.on) [DAIConfig shared].bottomBarCleanerEnabled = YES; [self applyAndReload]; [self.tableView reloadData]; }
 - (void)toggleRedDot:(UISwitch *)sw { [DAIConfig shared].bottomBarHideRedDot = sw.on; if (sw.on) [DAIConfig shared].bottomBarCleanerEnabled = YES; [self applyAndReload]; [self.tableView reloadData]; }
+- (void)toggleIcons:(UISwitch *)sw { [DAIConfig shared].bottomBarReplaceIcons = sw.on; [self applyAndReload]; [self.tableView reloadData]; }
 
 @end
 
@@ -765,6 +886,7 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
 
 + (void)installIfEnabled {
     DAIGlassInitOnce();
+    [self syncCustomWallpaper];
     if (gDAIGlassHooksInstalled) {
         [self refreshAllVisibleTargets];
         return;
@@ -816,11 +938,43 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
     });
 }
 
++ (void)syncCustomWallpaper {
+    DAIGlassInitOnce();
+    int classCount = objc_getClassList(NULL, 0);
+    if (classCount > 0) {
+        Class *classes = (__unsafe_unretained Class *)calloc((size_t)classCount, sizeof(Class));
+        int actualCount = objc_getClassList(classes, classCount);
+        for (int i = 0; i < actualCount; i++) {
+            Class cls = classes[i];
+            NSString *name = cls ? NSStringFromClass(cls) : @"";
+            if (!DAIHostVCIsWallpaperTarget(name) || ![cls isSubclassOfClass:[UIViewController class]]) continue;
+            if (gOrigDAIWallpaperLayoutByClass[name]) continue;
+            IMP prev = DAISafeSwizzleAllowInherited(cls, @selector(viewDidLayoutSubviews), NO, 'v', "", (IMP)DAI_Hook_HostWallpaperViewDidLayout);
+            if (prev) gOrigDAIWallpaperLayoutByClass[name] = [NSValue valueWithPointer:prev];
+        }
+        free(classes);
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIWindow *window = [DAIVideoExtractor activeKeyWindow];
+        if (!window) return;
+        NSMutableArray<UIViewController *> *queue = [NSMutableArray array];
+        if (window.rootViewController) [queue addObject:window.rootViewController];
+        while (queue.count > 0) {
+            UIViewController *vc = queue.firstObject;
+            [queue removeObjectAtIndex:0];
+            if (DAIHostVCIsWallpaperTarget(NSStringFromClass([vc class]))) DAIApplyCustomWallpaperToViewController(vc);
+            if (vc.presentedViewController) [queue addObject:vc.presentedViewController];
+            if ([vc isKindOfClass:[UINavigationController class]]) [queue addObjectsFromArray:((UINavigationController *)vc).viewControllers];
+            if ([vc isKindOfClass:[UITabBarController class]]) [queue addObjectsFromArray:((UITabBarController *)vc).viewControllers ?: @[]];
+        }
+    });
+}
+
 + (NSString *)summaryTextForCurrentConfig {
     DAIConfig *cfg = [DAIConfig shared];
     if (!cfg.glassThemeEnabled) return @"未开启 · 支持原生液态玻璃与悬浮药丸底栏";
-    NSArray *styles = @[@"清透液态", @"柔和液态", @"经典磨砂"];
-    NSString *st = styles[(NSUInteger)MAX(0, MIN(2, cfg.glassMaterialStyle))];
+    NSArray *styles = @[@"露珠清透", @"睡眠液态", @"曜影电影", @"棱镜透镜"];
+    NSString *st = styles[(NSUInteger)MAX(0, MIN(3, cfg.glassMaterialStyle))];
     return [NSString stringWithFormat:@"已开启 · %@%@", st, cfg.glassTabBarEnabled ? @" · 液态药丸底栏" : @""];
 }
 
@@ -856,7 +1010,7 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
     if (cfg.bottomBarHideRedDot) [parts addObject:@"红点"];
     return parts.count > 0
         ? [NSString stringWithFormat:@"已隐藏：%@", [parts componentsJoinedByString:@" / "]]
-        : @"已开启 · 请选择要隐藏的底栏项";
+        : (cfg.bottomBarReplaceIcons ? @"已开启 · 已替换识别到的底栏图标" : @"已开启 · 请选择要隐藏或替换的底栏项");
 }
 
 + (NSString *)bottomBarDiagnosticSnapshot {

@@ -210,10 +210,14 @@ typedef NS_ENUM(NSInteger, DAIButtonSizeStyle) {
 @property (nonatomic, assign) BOOL bottomBarHideShootPlus;
 @property (nonatomic, assign) BOOL bottomBarHideMessage;
 @property (nonatomic, assign) BOOL bottomBarHideRedDot;
+@property (nonatomic, assign) BOOL bottomBarReplaceIcons;
 
-// 直播间增强（清屏 / 屏蔽挂件 / 自动最高画质）
+// 直播间增强（只过滤指定挂件，不隐藏公屏文字）
 @property (nonatomic, assign) BOOL liveCleanScreenEnabled;
 @property (nonatomic, assign) BOOL liveHideWidgetsEnabled;
+@property (nonatomic, assign) BOOL liveHideShoppingCartEnabled;
+@property (nonatomic, assign) BOOL liveHideRedEnvelopeEnabled;
+@property (nonatomic, assign) BOOL liveHideHourRankBannerEnabled;
 @property (nonatomic, assign) BOOL liveHighestQualityEnabled;
 
 // 配置本地 JSON 导入导出（不包含敏感 Keychain 密钥）

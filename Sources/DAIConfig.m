@@ -96,8 +96,12 @@ static NSString * const kDAIBottomBarHideFriendsKey   = @"dai_v101_bottom_hide_f
 static NSString * const kDAIBottomBarHidePlusKey      = @"dai_v101_bottom_hide_plus";
 static NSString * const kDAIBottomBarHideMsgKey       = @"dai_v101_bottom_hide_msg";
 static NSString * const kDAIBottomBarHideRedDotKey    = @"dai_v101_bottom_hide_reddot";
+static NSString * const kDAIBottomBarReplaceIconsKey  = @"dai_v103_bottom_replace_icons";
 static NSString * const kDAILiveCleanScreenKey        = @"dai_v101_live_clean_screen";
 static NSString * const kDAILiveHideWidgetsKey        = @"dai_v101_live_hide_widgets";
+static NSString * const kDAILiveHideShoppingCartKey   = @"dai_v103_live_hide_cart";
+static NSString * const kDAILiveHideRedEnvelopeKey    = @"dai_v103_live_hide_red_envelope";
+static NSString * const kDAILiveHideHourRankKey       = @"dai_v103_live_hide_hour_rank";
 static NSString * const kDAILiveHighestQualityKey     = @"dai_v101_live_highest_quality";
 
 static NSString * const kDAIPluginEnabledKey         = @"dai_v2_plugin_enabled";
@@ -1557,11 +1561,30 @@ static NSString *DAISanitizeKey(NSString *s) {
 - (BOOL)bottomBarHideRedDot { return [[self defaults] boolForKey:kDAIBottomBarHideRedDotKey]; }
 - (void)setBottomBarHideRedDot:(BOOL)v { [[self defaults] setBool:v forKey:kDAIBottomBarHideRedDotKey]; }
 
+- (BOOL)bottomBarReplaceIcons { return [[self defaults] boolForKey:kDAIBottomBarReplaceIconsKey]; }
+- (void)setBottomBarReplaceIcons:(BOOL)v { [[self defaults] setBool:v forKey:kDAIBottomBarReplaceIconsKey]; }
+
 - (BOOL)liveCleanScreenEnabled { return [[self defaults] boolForKey:kDAILiveCleanScreenKey]; }
 - (void)setLiveCleanScreenEnabled:(BOOL)v { [[self defaults] setBool:v forKey:kDAILiveCleanScreenKey]; }
 
-- (BOOL)liveHideWidgetsEnabled { return [[self defaults] boolForKey:kDAILiveHideWidgetsKey]; }
-- (void)setLiveHideWidgetsEnabled:(BOOL)v { [[self defaults] setBool:v forKey:kDAILiveHideWidgetsKey]; }
+- (BOOL)liveHideWidgetsEnabled {
+    NSUserDefaults *ud = [self defaults];
+    return [ud boolForKey:kDAILiveHideWidgetsKey] || [ud boolForKey:kDAILiveHideShoppingCartKey] ||
+           [ud boolForKey:kDAILiveHideRedEnvelopeKey] || [ud boolForKey:kDAILiveHideHourRankKey];
+}
+- (void)setLiveHideWidgetsEnabled:(BOOL)v {
+    NSUserDefaults *ud = [self defaults];
+    [ud setBool:v forKey:kDAILiveHideWidgetsKey];
+    [ud setBool:v forKey:kDAILiveHideShoppingCartKey];
+    [ud setBool:v forKey:kDAILiveHideRedEnvelopeKey];
+    [ud setBool:v forKey:kDAILiveHideHourRankKey];
+}
+- (BOOL)liveHideShoppingCartEnabled { return [[self defaults] boolForKey:kDAILiveHideShoppingCartKey] || [[self defaults] boolForKey:kDAILiveHideWidgetsKey]; }
+- (void)setLiveHideShoppingCartEnabled:(BOOL)v { [[self defaults] setBool:NO forKey:kDAILiveHideWidgetsKey]; [[self defaults] setBool:v forKey:kDAILiveHideShoppingCartKey]; }
+- (BOOL)liveHideRedEnvelopeEnabled { return [[self defaults] boolForKey:kDAILiveHideRedEnvelopeKey] || [[self defaults] boolForKey:kDAILiveHideWidgetsKey]; }
+- (void)setLiveHideRedEnvelopeEnabled:(BOOL)v { [[self defaults] setBool:NO forKey:kDAILiveHideWidgetsKey]; [[self defaults] setBool:v forKey:kDAILiveHideRedEnvelopeKey]; }
+- (BOOL)liveHideHourRankBannerEnabled { return [[self defaults] boolForKey:kDAILiveHideHourRankKey] || [[self defaults] boolForKey:kDAILiveHideWidgetsKey]; }
+- (void)setLiveHideHourRankBannerEnabled:(BOOL)v { [[self defaults] setBool:NO forKey:kDAILiveHideWidgetsKey]; [[self defaults] setBool:v forKey:kDAILiveHideHourRankKey]; }
 
 - (BOOL)liveHighestQualityEnabled { return [[self defaults] boolForKey:kDAILiveHighestQualityKey]; }
 - (void)setLiveHighestQualityEnabled:(BOOL)v { [[self defaults] setBool:v forKey:kDAILiveHighestQualityKey]; }

@@ -7,7 +7,7 @@
 
 // 唯一服务器地址常量：后续 Muse 切换 HTTPS 域名时只改这一行即可
 static NSString * const kDYSServerBaseURL = @"http://103.236.77.192:26038";
-static const NSInteger kDAILocalBuildNumber = 2; // v1.0.2 -> build 2
+static const NSInteger kDAILocalBuildNumber = 3; // v1.0.3 -> build 3
 
 static NSString * const kDAIServerLastSyncTSKey         = @"dai_server_last_sync_ts";
 static NSString * const kDAIServerSkippedVerKey         = @"dai_server_skipped_version";
@@ -16,17 +16,15 @@ static NSString * const kDAIServerCachedFeatureFlagsKey = @"dai_server_cached_fe
 static NSString * const kDAIRemoteThemeColorsKey        = @"dai_remote_active_theme_colors";
 static NSString * const kDAIRemoteThemeIdKey            = @"dai_remote_active_theme_id";
 static NSString * const kDAIRemoteThemeNameKey          = @"dai_remote_active_theme_name";
-static NSString * const kDAIRemoteThemeVerKey           = @"dai_remote_active_theme_ver";
 
 static BOOL gServerColdSyncStarted = NO;
 
 #pragma mark - Sandbox Directories & SHA256 Helpers
 
 static NSString *DAIServerRootDir(void) {
-    NSString *appSup = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject ?: NSTemporaryDirectory();
-    NSString *root = [appSup stringByAppendingPathComponent:@"DYStudio"];
+    NSString *root = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/QuanDouNeng"];
     NSFileManager *fm = [NSFileManager defaultManager];
-    for (NSString *sub in @[@"Themes", @"Packages", @"Cache"]) {
+    for (NSString *sub in @[@"Themes", @"Backups", @"Logs", @"Backups/Packages"]) {
         [fm createDirectoryAtPath:[root stringByAppendingPathComponent:sub] withIntermediateDirectories:YES attributes:nil error:nil];
     }
     return root;
@@ -185,7 +183,7 @@ static void DAIServerDownloadAndVerifyPackage(NSString *downloadURL,
             return;
         }
 
-        NSString *pkgDir = [DAIServerRootDir() stringByAppendingPathComponent:@"Packages"];
+        NSString *pkgDir = [DAIServerRootDir() stringByAppendingPathComponent:@"Backups/Packages"];
         NSString *fileName = u.lastPathComponent.length > 0 ? u.lastPathComponent : [NSString stringWithFormat:@"QuanDouNeng_v%@.dylib", versionStr];
         NSString *destPath = [pkgDir stringByAppendingPathComponent:fileName];
         [data writeToFile:destPath atomically:YES];
@@ -248,7 +246,7 @@ static void DAIServerDownloadAndVerifyPackage(NSString *downloadURL,
         NSArray *list = [json[@"themes"] isKindOfClass:[NSArray class]] ? json[@"themes"] : @[];
         weakSelf.themes = list;
         if (list.count > 0) {
-            weakSelf.statusMessage = [NSString stringWithFormat:@"已加载 %lu 套云端主题（点按即刻热更新，无需重启抖音）", (unsigned long)list.count];
+            weakSelf.statusMessage = [NSString stringWithFormat:@"已加载 %lu 套云端条目；ZIP 皮肤包可下载到本机主题目录。", (unsigned long)list.count];
         } else {
             weakSelf.statusMessage = errMsg ? [NSString stringWithFormat:@"暂未连上服务器（%@），已保留本地默认深色主题", errMsg] : @"服务器暂未上传额外主题包";
         }
@@ -263,7 +261,7 @@ static void DAIServerDownloadAndVerifyPackage(NSString *downloadURL,
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    return section == 1 ? self.statusMessage : @"切换主题后立即刷新插件配色，不需要重启抖音；如主题文件损坏会自动回滚到上一个可用主题。";
+    return section == 1 ? self.statusMessage : @"插件设置界面保持统一深色；ZIP 皮肤包保存在本机主题目录，可从文件菜单分享导出。";
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -290,36 +288,64 @@ static void DAIServerDownloadAndVerifyPackage(NSString *downloadURL,
     NSString *tid = [t[@"id"] isKindOfClass:[NSString class]] ? t[@"id"] : @"";
     NSString *name = [t[@"name"] isKindOfClass:[NSString class]] ? t[@"name"] : tid;
     NSString *ver = [t[@"version"] isKindOfClass:[NSString class]] ? t[@"version"] : @"1.0.0";
+    BOOL isZip = NO;
+    for (NSString *key in @[@"zip_url", @"package_url", @"download_url"]) {
+        NSString *candidate = [t[key] isKindOfClass:[NSString class]] ? t[key] : @"";
+        if ([candidate.lowercaseString containsString:@".zip"]) { isZip = YES; break; }
+    }
     cell.textLabel.text = name;
-    cell.detailTextLabel.text = [NSString stringWithFormat:@"v%@ · ID: %@", ver, tid];
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"v%@ · %@", ver, isZip ? @"ZIP 皮肤包 · 点按下载" : [NSString stringWithFormat:@"旧式 JSON 配色 · ID: %@", tid]];
     cell.accessoryType = [activeId isEqualToString:tid] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryDisclosureIndicator;
     return cell;
 }
 
-- (void)applyThemeJSONDict:(NSDictionary *)themeDict fallbackId:(NSString *)tid fallbackName:(NSString *)name fallbackVer:(NSString *)ver {
-    NSDictionary *colors = [themeDict[@"colors"] isKindOfClass:[NSDictionary class]] ? themeDict[@"colors"] : nil;
-    if (!colors || colors.count == 0) {
-        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"主题无效" message:@"该主题缺少颜色配置，已保持当前主题不变。" preferredStyle:UIAlertControllerStyleAlert];
-        [al addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
-        [self presentViewController:al animated:YES completion:nil];
+- (void)downloadThemeArchiveAtURL:(NSString *)rawURL themeID:(NSString *)themeID name:(NSString *)name version:(NSString *)version {
+    NSURL *url = [NSURL URLWithString:DAIServerResolveURL(rawURL)];
+    if (!url || !([url.scheme.lowercaseString isEqualToString:@"http"] || [url.scheme.lowercaseString isEqualToString:@"https"])) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"主题地址无效" message:@"服务器返回的 ZIP 下载地址无法使用。" preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
         return;
     }
-    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
-    [ud setObject:colors forKey:kDAIRemoteThemeColorsKey];
-    [ud setObject:(tid ?: @"remote") forKey:kDAIRemoteThemeIdKey];
-    [ud setObject:(name ?: @"云端主题") forKey:kDAIRemoteThemeNameKey];
-    [ud setObject:(ver ?: @"1.0.0") forKey:kDAIRemoteThemeVerKey];
-    [ud synchronize];
-
-    [DAITheme applyAmberStyleToViewController:self];
-    [DAITheme applyAmberStyleToTableView:self.tableView];
-    [self.tableView reloadData];
-
-    UIAlertController *ok = [UIAlertController alertControllerWithTitle:@"✅ 主题已热更新应用"
-                                                                message:[NSString stringWithFormat:@"已切换为「%@」（v%@），无需重启抖音。", name, ver]
-                                                         preferredStyle:UIAlertControllerStyleAlert];
-    [ok addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:ok animated:YES completion:nil];
+    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    configuration.timeoutIntervalForRequest = 30.0;
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration];
+    __weak typeof(self) weakSelf = self;
+    [[session downloadTaskWithURL:url completionHandler:^(NSURL *location, NSURLResponse *response, NSError *error) {
+        NSInteger code = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
+        NSString *themesDir = [DAIServerRootDir() stringByAppendingPathComponent:@"Themes"];
+        [[NSFileManager defaultManager] createDirectoryAtPath:themesDir withIntermediateDirectories:YES attributes:nil error:nil];
+        NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."];
+        NSString *safeID = [[themeID componentsSeparatedByCharactersInSet:allowed.invertedSet] componentsJoinedByString:@"_"];
+        if (safeID.length == 0) safeID = @"theme";
+        NSString *safeVersion = [[version componentsSeparatedByCharactersInSet:allowed.invertedSet] componentsJoinedByString:@"_"];
+        NSString *destination = [themesDir stringByAppendingPathComponent:[NSString stringWithFormat:@"%@_%@.zip", safeID, safeVersion.length ? safeVersion : @"latest"]];
+        NSError *moveError = nil;
+        if (!error && code == 200 && location) {
+            [[NSFileManager defaultManager] removeItemAtPath:destination error:nil];
+            [[NSFileManager defaultManager] moveItemAtURL:location toURL:[NSURL fileURLWithPath:destination] error:&moveError];
+        }
+        [session finishTasksAndInvalidate];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!weakSelf) return;
+            if (error || code != 200 || moveError || ![[NSFileManager defaultManager] fileExistsAtPath:destination]) {
+                NSString *reason = moveError.localizedDescription ?: error.localizedDescription ?: [NSString stringWithFormat:@"HTTP %ld", (long)code];
+                UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"下载皮肤包失败" message:reason preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+                [weakSelf presentViewController:alert animated:YES completion:nil];
+                return;
+            }
+            [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"云端 ZIP 皮肤包已保存：%@", destination.lastPathComponent]];
+            UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"皮肤包已下载" message:[NSString stringWithFormat:@"%@（v%@）已保存到 Documents/QuanDouNeng/Themes。", name ?: @"云端皮肤", version ?: @"latest"] preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:@"分享文件" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+                UIActivityViewController *activity = [[UIActivityViewController alloc] initWithActivityItems:@[[NSURL fileURLWithPath:destination]] applicationActivities:nil];
+                activity.popoverPresentationController.sourceView = weakSelf.view;
+                [weakSelf presentViewController:activity animated:YES completion:nil];
+            }]];
+            [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+            [weakSelf presentViewController:alert animated:YES completion:nil];
+        });
+    }] resume];
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -341,56 +367,18 @@ static void DAIServerDownloadAndVerifyPackage(NSString *downloadURL,
     NSString *tid = [t[@"id"] isKindOfClass:[NSString class]] ? t[@"id"] : @"default";
     NSString *name = [t[@"name"] isKindOfClass:[NSString class]] ? t[@"name"] : tid;
     NSString *ver = [t[@"version"] isKindOfClass:[NSString class]] ? t[@"version"] : @"1.0.0";
-    NSString *themeURL = [t[@"theme_url"] isKindOfClass:[NSString class]] ? t[@"theme_url"] : [NSString stringWithFormat:@"/themes/%@/theme.json", tid];
-    NSString *expectedSHA = [t[@"sha256"] isKindOfClass:[NSString class]] ? t[@"sha256"] : @"";
-
-    // 若本地已有同版本缓存，直接热应用
-    NSString *cacheFile = [[[DAIServerRootDir() stringByAppendingPathComponent:@"Themes"]
-                            stringByAppendingPathComponent:[NSString stringWithFormat:@"%@_%@.json", tid, ver]] copy];
-    NSData *cached = [NSData dataWithContentsOfFile:cacheFile];
-    if (cached.length > 0) {
-        id parsed = [NSJSONSerialization JSONObjectWithData:cached options:0 error:nil];
-        if ([parsed isKindOfClass:[NSDictionary class]]) {
-            [self applyThemeJSONDict:(NSDictionary *)parsed fallbackId:tid fallbackName:name fallbackVer:ver];
-            return;
-        }
+    NSString *zipURL = @"";
+    for (NSString *key in @[@"zip_url", @"package_url", @"download_url"]) {
+        NSString *candidate = [t[key] isKindOfClass:[NSString class]] ? t[key] : @"";
+        if ([candidate.lowercaseString containsString:@".zip"]) { zipURL = candidate; break; }
     }
-
-    NSURL *u = [NSURL URLWithString:DAIServerResolveURL(themeURL)];
-    if (!u) return;
-    NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-    cfg.timeoutIntervalForRequest = 10.0;
-    NSURLSession *sess = [NSURLSession sessionWithConfiguration:cfg];
-    __weak typeof(self) weakSelf = self;
-    [[sess dataTaskWithURL:u completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
-        [sess finishTasksAndInvalidate];
-        NSInteger code = [resp isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)resp).statusCode : 0;
-        if (err || code != 200 || data.length == 0) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (!weakSelf) return;
-                UIAlertController *al = [UIAlertController alertControllerWithTitle:@"下载主题失败" message:@"请稍后重试，已保持当前主题。" preferredStyle:UIAlertControllerStyleAlert];
-                [al addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
-                [weakSelf presentViewController:al animated:YES completion:nil];
-            });
-            return;
-        }
-        if (expectedSHA.length > 0 && ![[DAISHA256HexForData(data) lowercaseString] isEqualToString:[expectedSHA lowercaseString]]) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (!weakSelf) return;
-                UIAlertController *al = [UIAlertController alertControllerWithTitle:@"主题校验失败" message:@"SHA-256 校验未通过，已回滚当前主题。" preferredStyle:UIAlertControllerStyleAlert];
-                [al addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
-                [weakSelf presentViewController:al animated:YES completion:nil];
-            });
-            return;
-        }
-        id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        if ([parsed isKindOfClass:[NSDictionary class]]) {
-            [data writeToFile:cacheFile atomically:YES];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [weakSelf applyThemeJSONDict:(NSDictionary *)parsed fallbackId:tid fallbackName:name fallbackVer:ver];
-            });
-        }
-    }] resume];
+    if (zipURL.length > 0) {
+        [self downloadThemeArchiveAtURL:zipURL themeID:tid name:name version:ver];
+        return;
+    }
+    UIAlertController *unsupported = [UIAlertController alertControllerWithTitle:@"这项不是 ZIP 皮肤包" message:@"此版本只下载并保存 ZIP 皮肤包；插件设置界面保持统一深色。请使用本地 ZIP 导入，或让服务器条目提供 zip_url。" preferredStyle:UIAlertControllerStyleAlert];
+    [unsupported addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:unsupported animated:YES completion:nil];
 }
 
 @end
@@ -560,8 +548,7 @@ static void DAIServerDownloadAndVerifyPackage(NSString *downloadURL,
 }
 
 + (NSString *)activeThemeSummaryText {
-    NSString *name = [[NSUserDefaults standardUserDefaults] stringForKey:kDAIRemoteThemeNameKey];
-    return name.length > 0 ? [NSString stringWithFormat:@"当前：%@（支持云端热切换）", name] : @"当前：默认深色磨砂（支持云端下载）";
+    return @"Muse 云端 ZIP 下载 · 本机 Themes 文件夹";
 }
 
 + (BOOL)featureFlagForKey:(NSString *)key defaultValue:(BOOL)defaultValue {

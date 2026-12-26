@@ -1,6 +1,6 @@
 #import "DAIFloatingButton.h"
 #import "DAIAuthorGate.h"
-#import "DAIFloatingButtonIcon.h"
+#import "DAIFloatingBallIcon.h"
 #import "DAIConfig.h"
 #import "DAITheme.h"
 #import "DAIVideoExtractor.h"
@@ -25,9 +25,8 @@ static UIImage *DAIEmbeddedBearIconImage(void) {
     static UIImage *cachedImg = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        NSData *data = [NSData dataWithBytesNoCopy:(void *)kDAIFloatingBearIconJPG
-                                            length:(NSUInteger)kDAIFloatingBearIconJPGLen
-                                      freeWhenDone:NO];
+        NSData *data = [NSData dataWithBytes:assets_floating_ball_icon_circle_png
+                                      length:(NSUInteger)assets_floating_ball_icon_circle_png_len];
         cachedImg = [UIImage imageWithData:data];
     });
     return cachedImg;
@@ -113,14 +112,18 @@ static __weak DAIQuickHubOverlayView *gActiveQuickHub = nil;
     self.cardView.transform = CGAffineTransformMakeScale(0.92, 0.92);
     [self addSubview:self.cardView];
 
-    // Header: Bear Avatar + Title + Version + Close
+// Header: user-selected circular icon + title + version + close
     UIImageView *av = [[UIImageView alloc] initWithFrame:CGRectMake(16.0, 13.0, 34.0, 34.0)];
     av.image = DAIEmbeddedBearIconImage();
     av.contentMode = UIViewContentModeScaleAspectFill;
     av.layer.cornerRadius = 17.0;
     av.layer.masksToBounds = YES;
     av.layer.borderWidth = 1.2;
-    av.layer.borderColor = [DAITheme amberAccent].CGColor;
+    av.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.82].CGColor;
+    av.layer.shadowColor = [UIColor whiteColor].CGColor;
+    av.layer.shadowOpacity = 0.26;
+    av.layer.shadowRadius = 5.0;
+    av.layer.shadowOffset = CGSizeZero;
     [self.cardView addSubview:av];
 
     UILabel *titleLbl = [[UILabel alloc] initWithFrame:CGRectMake(58.0, 12.0, cardW - 110.0, 20.0)];
@@ -574,6 +577,8 @@ static DAIFloatingButton *gFloatingButton = nil;
         self.avatarImageView = [[UIImageView alloc] initWithImage:DAIEmbeddedBearIconImage()];
         self.avatarImageView.contentMode = UIViewContentModeScaleAspectFill;
         self.avatarImageView.clipsToBounds = YES;
+        self.avatarImageView.layer.borderWidth = 0.85;
+        self.avatarImageView.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.78].CGColor;
         self.avatarImageView.userInteractionEnabled = NO;
         self.avatarImageView.backgroundColor = [UIColor colorWithRed:0.16 green:0.13 blue:0.10 alpha:1.0];
         [self addSubview:self.avatarImageView];
@@ -616,6 +621,7 @@ static DAIFloatingButton *gFloatingButton = nil;
 
     self.avatarImageView.frame = CGRectInset(self.bounds, 1.5, 1.5);
     self.avatarImageView.layer.cornerRadius = MAX(0.0, radius - 1.5);
+    self.avatarImageView.layer.borderWidth = 0.85;
 
     self.ringGradientLayer.frame = self.bounds;
     UIBezierPath *ringPath = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(self.bounds, 1.0, 1.0) cornerRadius:MAX(0.0, radius - 1.0)];

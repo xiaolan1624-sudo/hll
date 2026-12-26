@@ -63,6 +63,12 @@ static void DAI_Hook_BlockUpdateVoid1(id self, SEL _cmd, id arg1) {
     if (orig) ((void (*)(id, SEL, id))orig)(self, _cmd, arg1);
 }
 
+static void DAI_Hook_BlockUpdateVoid2(id self, SEL _cmd, id arg1, id arg2) {
+    if ([DAIConfig shared].blockDouyinUpdateEnabled) return;
+    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
+    if (orig) ((void (*)(id, SEL, id, id))orig)(self, _cmd, arg1, arg2);
+}
+
 #pragma mark - 3. Privacy: Block Read Receipt & Typing Indicator
 
 static void DAI_Hook_BlockReadReceiptVoid1(id self, SEL _cmd, id arg1) {
@@ -75,6 +81,12 @@ static void DAI_Hook_BlockReadReceiptVoid2(id self, SEL _cmd, id arg1, id arg2) 
     if ([DAIConfig shared].privacyBlockReadReceipt) return;
     IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
     if (orig) ((void (*)(id, SEL, id, id))orig)(self, _cmd, arg1, arg2);
+}
+
+static void DAI_Hook_BlockReadReceiptMode(id self, SEL _cmd, NSInteger mode, id completion) {
+    if ([DAIConfig shared].privacyBlockReadReceipt) return;
+    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
+    if (orig) ((void (*)(id, SEL, NSInteger, id))orig)(self, _cmd, mode, completion);
 }
 
 static void DAI_Hook_BlockTypingVoid0(id self, SEL _cmd) {
@@ -393,6 +405,24 @@ static void DAI_Hook_CommentMediaVCAppear(id self, SEL _cmd, BOOL animated) {
         }
     }
 
+    // 41.6.0 update flow classes confirmed by the supplied device probe.
+    Class workflowCls = NSClassFromString(@"AWEVersionUpdateWorkflow");
+    BOOL workflowOK = workflowCls && (DAISafeSwizzleAllowInherited(workflowCls, NSSelectorFromString(@"startVersionUpdateWorkflow:completion:"), NO, 'v', "@@", (IMP)DAI_Hook_BlockUpdateVoid2) != NULL);
+    if (workflowOK) hitCount++;
+    DAIExtraLogNode(@"屏蔽更新", @"AWEVersionUpdateWorkflow", @"startVersionUpdateWorkflow:completion:", workflowOK, nil);
+
+    Class popupCls = NSClassFromString(@"AWEVersionUpdatePopup");
+    for (NSString *selName in @[@"showDialog", @"showInfoPanel"]) {
+        BOOL ok = popupCls && (DAISafeSwizzleAllowInherited(popupCls, NSSelectorFromString(selName), NO, 'v', "", (IMP)DAI_Hook_BlockUpdateVoid0) != NULL);
+        if (ok) hitCount++;
+        DAIExtraLogNode(@"屏蔽更新", @"AWEVersionUpdatePopup", selName, ok, nil);
+    }
+
+    Class forceUpgradeCls = NSClassFromString(@"AWEAccountForceUpgradeManager");
+    BOOL forceUpgradeOK = forceUpgradeCls && (DAISafeSwizzleAllowInherited(forceUpgradeCls, NSSelectorFromString(@"showUpgradeAPPPanelWithMessage:completion:"), NO, 'v', "@@", (IMP)DAI_Hook_BlockUpdateVoid2) != NULL);
+    if (forceUpgradeOK) hitCount++;
+    DAIExtraLogNode(@"屏蔽更新", @"AWEAccountForceUpgradeManager", @"showUpgradeAPPPanelWithMessage:completion:", forceUpgradeOK, nil);
+
     // 4. IM read-receipt & typing indicator guards (multi-version candidates + real-device hit log)
     for (NSString *clsName in @[@"TIMXOConversation", @"AWEIMConversation", @"IESIMConversation"]) {
         Class cls = NSClassFromString(clsName);
@@ -404,10 +434,15 @@ static void DAI_Hook_CommentMediaVCAppear(id self, SEL _cmd, BOOL animated) {
         if (ok1) hitCount++;
         DAIExtraLogNode(@"防已读", clsName, @"markAllMessagesAsReadWithCompletion:", ok1, nil);
 
-        BOOL ok2 = (DAISafeSwizzleAllowInherited(cls, NSSelectorFromString(@"markAllMessagesAsReadWithMode:completion:"), NO, 'v', "@@", (IMP)DAI_Hook_BlockReadReceiptVoid2) != NULL);
+        BOOL ok2 = (DAISafeSwizzleAllowInherited(cls, NSSelectorFromString(@"markAllMessagesAsReadWithMode:completion:"), NO, 'v', "q@", (IMP)DAI_Hook_BlockReadReceiptMode) != NULL);
         if (ok2) hitCount++;
         DAIExtraLogNode(@"防已读", clsName, @"markAllMessagesAsReadWithMode:completion:", ok2, nil);
     }
+
+    Class receiptFlushCls = NSClassFromString(@"TIMXOMessageReadReceiptFlushDataManager");
+    BOOL receiptFlushOK = receiptFlushCls && (DAISafeSwizzleAllowInherited(receiptFlushCls, NSSelectorFromString(@"flushParticipantReadReceipts:inConversation:"), NO, 'v', "@@", (IMP)DAI_Hook_BlockReadReceiptVoid2) != NULL);
+    if (receiptFlushOK) hitCount++;
+    DAIExtraLogNode(@"防已读", @"TIMXOMessageReadReceiptFlushDataManager", @"flushParticipantReadReceipts:inConversation:", receiptFlushOK, nil);
 
     for (NSString *clsName in @[@"AWEIMMessageBaseViewController", @"AWEIMChatInputViewController", @"AWEIMTypingStatusManager", @"AWEIMInputVC"]) {
         Class cls = NSClassFromString(clsName);

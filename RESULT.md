@@ -1,19 +1,68 @@
-# 全都能抖音助手 v1.0.2 交付说明
+# 全都能抖音助手 v1.0.3
 
-## 产物信息
-- 文件：`dist/HJJHelper_v1.0.2.dylib`（已同时归档至 `D:\项目\HJJ\releases\v1.0.2\`）
-- 架构：`arm64`（`@rpath/HJJHelper.dylib`，零 `CydiaSubstrate`，零 `/var/jb/`，已 `ldid -S` 签名）
-- SHA-256：`1d05504d6a89186f6491d2be66adf7b29085b060ca6d5f438eeed4748bfe54bf`
-- 文件大小：`1650496` 字节（约 1.6 MB）
+## 交付文件
 
-## 本版修改清单
-1. **接入 Muse 国内服务器（`http://103.236.77.192:26038`）**：新增 `Sources/DAIServerClient.h/.m` 并接入 `Sources/DAIUpdateChecker.m`、`Sources/DAISettingsController.m`，统一使用单个地址常量 `kDYSServerBaseURL`；支持 `/manifest.json`（及 `/version.json`）更新检测与 SHA-256 下载校验、`/config.json` 作者公告弹窗与维护提示、`/themes/index.json` 与 `theme.json` 云端主题热切换（无需重启抖音）。本地缓存位于 `Library/Application Support/DYStudio/` 并已加入缓存清理保护白名单。
-2. **修复透明度过低看不清字**：`Sources/DAITheme.m`、`Sources/DAINoticeView.m`、`Sources/DAIGlassTheme.m`、`Sources/DAIMediaSaver.m` 全面改为 90%~94% 高对比深色磨砂底板，并修复开启主题后底栏“消失”的问题。
-3. **重构无水印下载内核（参考 `huami1314/DYYY` 41.6 方案）**：`Sources/DAIMediaSaver.m` 改用宿主默认网络会话，新增 `ImageIO` 解码兼容抖音 41.6.0 WebP/HEIC 图集和新版单张实况照片，修复头像提取并在无资源时自动隐藏无效按钮。
-4. **修复小程序跳广告只能成功一次**：`Sources/DAIMiniAppAdSkip.m` 将永久锁死标记改为 2.5 秒短防抖并在关闭广告后自动重置。
-5. **修复直播间无文字**：`Sources/DAILiveEnhance.m` 收紧挂件白名单，保护公屏聊天与文字容器不被误隐藏。
-6. **修复主页下拉背景异常 & 粘贴主页链接克隆**：`Sources/DAIJokerProfile.h/.m` 去掉主页强刷干扰、增强 41.6.0 主页用户模型识别，并在设置页新增「粘贴抖音主页分享链接一键导入克隆」。
+- arm64 免越狱注入库：`dist/HJJHelper_v1.0.3.dylib`
+- 完整源码包：`D:\项目\HJJ\releases\v1.0.3\HJJHelper_v1.0.3_source.zip`
+- 发布归档目录：`D:\项目\HJJ\releases\v1.0.3\`
+- 文件大小：1,816,784 字节
+- SHA-256：`d524fa682046ebbe5c5c0ea6b9c42db177f32cd765cdf5983b8f9138c960f5b9`
+- 已在 Ubuntu-Theos 中使用 `ldid -S` 签名。未生成 `.deb`，未推送远端。
 
-## 待真机验证项
-- 真机确认抖音宿主是否拦截 `http://103.236.77.192:26038`（ATS）；如拦截需 Muse 配置 HTTPS 域名后修改 `kDYSServerBaseURL` 一行即可。
-- 真机验证视频/图集/实况无水印保存、小程序连续多次跳广告、粘贴主页链接自动克隆及作者公告弹窗。
+## 编译与二进制检查
+
+执行命令：
+
+```sh
+THEOS=/home/dev/theos make clean all FINALPACKAGE=1
+```
+
+构建完成，0 错误、0 编译警告。实际检查输出：
+
+```text
+$ file dist/HJJHelper_v1.0.3.dylib
+dist/HJJHelper_v1.0.3.dylib: Mach-O 64-bit arm64 dynamically linked shared library, flags:<NOUNDEFS|DYLDLINK|TWOLEVEL|NO_REEXPORTED_DYLIBS|HAS_TLV_DESCRIPTORS>
+
+$ otool -D dist/HJJHelper_v1.0.3.dylib
+dist/HJJHelper_v1.0.3.dylib:
+@rpath/HJJHelper.dylib
+
+$ otool -L dist/HJJHelper_v1.0.3.dylib
+dist/HJJHelper_v1.0.3.dylib:
+	@rpath/HJJHelper.dylib (compatibility version 0.0.0, current version 0.0.0)
+	/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)
+	/System/Library/Frameworks/Foundation.framework/Foundation (compatibility version 300.0.0, current version 1971.0.0)
+	/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation (compatibility version 150.0.0, current version 1971.0.0)
+	/System/Library/Frameworks/UIKit.framework/UIKit (compatibility version 1.0.0, current version 6441.1.101)
+	/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics (compatibility version 64.0.0, current version 1690.5.4)
+	/System/Library/Frameworks/QuartzCore.framework/QuartzCore (compatibility version 1.2.0, current version 1.11.0)
+	/System/Library/Frameworks/CoreText.framework/CoreText (compatibility version 1.0.0, current version 1.0.0)
+	/System/Library/Frameworks/AVFoundation.framework/AVFoundation (compatibility version 1.0.0, current version 2.0.0)
+	/System/Library/Frameworks/Photos.framework/Photos (compatibility version 1.0.0, current version 542.0.130)
+	/System/Library/Frameworks/Security.framework/Security (compatibility version 1.0.0, current version 60420.102.1)
+	/System/Library/Frameworks/MediaPlayer.framework/MediaPlayer (compatibility version 1.0.0, current version 1.0.0)
+	/usr/lib/libsqlite3.dylib (compatibility version 9.0.0, current version 346.0.0)
+	/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 1500.65.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1319.100.3)
+	/System/Library/Frameworks/CoreMedia.framework/CoreMedia (compatibility version 1.0.0, current version 2.0.0)
+
+$ sha256sum dist/HJJHelper_v1.0.3.dylib
+d524fa682046ebbe5c5c0ea6b9c42db177f32cd765cdf5983b8f9138c960f5b9  dist/HJJHelper_v1.0.3.dylib
+```
+
+`otool -L` 只列出系统库和框架，未发现 `CydiaSubstrate` 或 `/var/jb/` 依赖。
+
+## 主要改动
+
+- 悬浮球使用内置圆形图标和细高光边框；设置中心改为「常用 / 美化 / 视频 / 社交 / 系统」五栏，增加四个快捷槽位、场景包、开启项计数和二次确认还原。
+- 美化页加入四种玻璃预设、底栏图标替换与单项隐藏、ZIP 主题下载/导入和主页/消息壁纸入口。
+- 视频保存从原生入口静默启动本地优先下载；失败时尝试 Muse 解析。图集支持滑动预览、缩略图、当前/多选/全部保存及实况配对保存。
+- 直播设置拆分为购物车、红包、小时榜横幅和画质开关；不隐藏直播聊天公屏。
+- 修正 41.6.0 的 Hook 参数和主页模型兼容；配置备份、运行日志、主题文件统一使用 `Documents/QuanDouNeng/{Backups,Logs,Themes}`。系统页新增本地目录浏览和系统分享导出。
+- 更新 README、更新日志与 GitHub 构建流程；构建流程只生成 dylib。
+
+## 真机测试说明
+
+- 当前完成编译、链接、签名与依赖检查；尚未在 iPhone 上运行。请重点测试原生保存、视频/图集、直播画质、底栏按钮、壁纸与目录分享。
+- ZIP 会下载或导入到 `Documents/QuanDouNeng/Themes/` 并可分享导出。尚无目标主题 ZIP 格式说明，因此不会解压或将未知格式写入抖音界面。
+- Muse 地址目前是 HTTP。若抖音 41.6.0 的 ATS 策略阻止请求，备用解析需要 HTTPS 或运行环境允许该 HTTP 请求；本地直链路线不依赖 Muse。

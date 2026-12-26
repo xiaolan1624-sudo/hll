@@ -370,6 +370,35 @@ static void DAICGInstallConfirmHooks(void) {
                     if (kind == DAIConfirmKindNone) continue;
 
                     unsigned int nargs = method_getNumberOfArguments(ml[j]);
+                    if ([sn isEqualToString:@"onVideoPlayerViewDoubleClickedAtPoint:"] && nargs == 3) {
+                        __block IMP origPoint = method_getImplementation(ml[j]);
+                        IMP pointRepl = imp_implementationWithBlock(^(id selfObj, CGPoint point) {
+                            if (!gDAIConfirmBypassing && DAICGIsKindEnabled(DAIConfirmKindLike)) {
+                                DAICGRecordTapTrace([NSString stringWithFormat:@"[双击:%ld] %@.%@", (long)DAIConfirmKindLike, cn, sn]);
+                                __weak id weakSelf = selfObj;
+                                DAICGPresentConfirmForKind(DAIConfirmKindLike, ^{
+                                    id strongSelf = weakSelf;
+                                    if (strongSelf && origPoint) ((void (*)(id, SEL, CGPoint))origPoint)(strongSelf, sel, point);
+                                });
+                                return;
+                            }
+                            if (origPoint) ((void (*)(id, SEL, CGPoint))origPoint)(selfObj, sel, point);
+                        });
+                        IMP actualPoint = DAISafeSwizzle(c, sel, NO, 'v', "P", pointRepl);
+                        if (actualPoint) { origPoint = actualPoint; elemHookCount++; DAICGLogHook(cn, sn, YES, @"(CGPoint)"); }
+                        else { imp_removeBlock(pointRepl); }
+                        continue;
+                    }
+                    if ([sn isEqualToString:@"isScreenDoubleClick"] && nargs == 2) {
+                        __block IMP origBool = method_getImplementation(ml[j]);
+                        IMP boolRepl = imp_implementationWithBlock(^BOOL(id selfObj) {
+                            return origBool ? ((BOOL (*)(id, SEL))origBool)(selfObj, sel) : NO;
+                        });
+                        IMP actualBool = DAISafeSwizzle(c, sel, NO, 'B', "", boolRepl);
+                        if (actualBool) { origBool = actualBool; elemHookCount++; DAICGLogHook(cn, sn, YES, @"(BOOL)"); }
+                        else { imp_removeBlock(boolRepl); }
+                        continue;
+                    }
                     if (nargs == 2) {
                         __block IMP orig0 = method_getImplementation(ml[j]);
                         IMP repl0 = imp_implementationWithBlock(^(id selfObj) {

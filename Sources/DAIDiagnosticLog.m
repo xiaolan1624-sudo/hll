@@ -21,6 +21,12 @@ static BOOL gDAIDiagLoadedFromDefaults = NO;
 static BOOL gDAIDiagFlushScheduled = NO;
 static uint64_t gDAIDiagClearGeneration = 0;
 
+static NSString *DAIDiagLocalLogPath(void) {
+    NSString *root = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/QuanDouNeng/Logs"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:nil];
+    return [root stringByAppendingPathComponent:@"runtime.log"];
+}
+
 static dispatch_queue_t DAIDiagPersistQueue(void) {
     static dispatch_queue_t queue = nil;
     static dispatch_once_t onceToken;
@@ -101,6 +107,8 @@ static void DAIDiagScheduleFlushLocked(void) {
 
         if (snapshot) {
             [[NSUserDefaults standardUserDefaults] setObject:snapshot forKey:kDAIDiagnosticLogDefaultsKey];
+            NSString *text = [[snapshot componentsJoinedByString:@"\n"] stringByAppendingString:@"\n"];
+            [text writeToFile:DAIDiagLocalLogPath() atomically:YES encoding:NSUTF8StringEncoding error:nil];
         }
     });
 }
@@ -259,6 +267,7 @@ static NSString *DAIDiagProbe4160RuntimeClasses(void) {
 
     dispatch_async(DAIDiagPersistQueue(), ^{
         [[NSUserDefaults standardUserDefaults] removeObjectForKey:kDAIDiagnosticLogDefaultsKey];
+        [[NSFileManager defaultManager] removeItemAtPath:DAIDiagLocalLogPath() error:nil];
     });
 }
 

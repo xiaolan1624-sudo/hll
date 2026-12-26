@@ -1626,7 +1626,7 @@ static BOOL DAIRSwizzleDirect(Class startCls, SEL sel, char retCode, const char 
 
 + (NSString *)hookDiagnosticReport {
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"虎渐渐抖音助手 v%@ · 私信防撤回挂载自检\n", [DAIConfig pluginVersion]];
+    [out appendFormat:@"%@ v%@ · 私信防撤回挂载自检\n", [DAIConfig pluginDisplayName], [DAIConfig pluginVersion]];
     [out appendString:@"====================================\n"];
     [out appendFormat:@"当前状态：%@\n", [self summaryTextForCurrentConfig]];
     [out appendFormat:@"角标贴附统计：已贴附 %lu 次 · 最近消息Cell=%@ · ID提取=%@\n",

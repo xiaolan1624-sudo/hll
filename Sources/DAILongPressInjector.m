@@ -80,8 +80,8 @@ static void DAILPTriggerAIAnalysisDirectly(void) {
 @implementation DAILongPressCardHeaderView
 
 - (instancetype)initWithWidth:(CGFloat)width hostPanelVC:(UIViewController *)panelVC {
-    CGFloat cardW = MAX(280.0, width);
-    CGFloat sideInset = 14.0;
+    CGFloat cardW = MAX(0.0, width);
+    CGFloat sideInset = 16.0;
     CGFloat rowH = 47.0;
     NSArray<NSDictionary *> *rows = @[
         @{@"type": @(DAILongPressActionWorkData),       @"icon": @"chart.bar.doc.horizontal.fill", @"title": @"作品数据",   @"sub": @"播放/点赞/属地/主页", @"color": [DAITheme amberAccent]},
@@ -104,6 +104,7 @@ static void DAILPTriggerAIAnalysisDirectly(void) {
         _hostPanelVC = panelVC;
 
         UIView *card = [[UIView alloc] initWithFrame:CGRectMake(sideInset, topPad, cardW - sideInset * 2.0, cardH)];
+        card.tag = 0xDA10;
         card.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         card.backgroundColor = [UIColor colorWithRed:0.15 green:0.16 blue:0.19 alpha:0.94];
         card.layer.cornerRadius = 13.0;
@@ -115,6 +116,7 @@ static void DAILPTriggerAIAnalysisDirectly(void) {
         for (NSUInteger i = 0; i < rows.count; i++) {
             NSDictionary *item = rows[i];
             DAILongPressMenuRowButton *btn = [[DAILongPressMenuRowButton alloc] initWithFrame:CGRectMake(0, i * rowH, card.bounds.size.width, rowH)];
+            btn.tag = 5000 + (NSInteger)i;
             btn.autoresizingMask = UIViewAutoresizingFlexibleWidth;
             btn.actionType = (DAILongPressActionType)[item[@"type"] integerValue];
             [btn addTarget:self action:@selector(handleRowTapped:) forControlEvents:UIControlEventTouchUpInside];
@@ -128,12 +130,14 @@ static void DAILPTriggerAIAnalysisDirectly(void) {
             btn.highlightOverlay = hl;
 
             UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(16.0, (rowH - 20.0) * 0.5, 20.0, 20.0)];
+            iv.tag = 6000 + (NSInteger)i;
             iv.contentMode = UIViewContentModeScaleAspectFit;
             iv.image = [DAITheme amberSymbol:item[@"icon"] tint:item[@"color"]];
             iv.userInteractionEnabled = NO;
             [btn addSubview:iv];
 
             UILabel *titleLbl = [[UILabel alloc] initWithFrame:CGRectMake(48.0, 0, card.bounds.size.width - 150.0, rowH)];
+            titleLbl.tag = 7000 + (NSInteger)i;
             titleLbl.autoresizingMask = UIViewAutoresizingFlexibleWidth;
             titleLbl.text = item[@"title"];
             titleLbl.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
@@ -142,6 +146,7 @@ static void DAILPTriggerAIAnalysisDirectly(void) {
             [btn addSubview:titleLbl];
 
             UILabel *subLbl = [[UILabel alloc] initWithFrame:CGRectMake(card.bounds.size.width - 134.0, 0, 120.0, rowH)];
+            subLbl.tag = 8000 + (NSInteger)i;
             subLbl.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
             subLbl.text = item[@"sub"];
             subLbl.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightRegular];
@@ -152,6 +157,7 @@ static void DAILPTriggerAIAnalysisDirectly(void) {
 
             if (i + 1 < rows.count) {
                 UIView *sep = [[UIView alloc] initWithFrame:CGRectMake(48.0, rowH - 0.5, card.bounds.size.width - 62.0, 0.5)];
+                sep.tag = 9000 + (NSInteger)i;
                 sep.autoresizingMask = UIViewAutoresizingFlexibleWidth;
                 sep.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.08];
                 sep.userInteractionEnabled = NO;
@@ -162,6 +168,31 @@ static void DAILPTriggerAIAnalysisDirectly(void) {
         }
     }
     return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    UIView *card = [self viewWithTag:0xDA10];
+    if (!card) return;
+    CGFloat rowH = 47.0;
+    CGFloat cardW = MAX(0.0, self.bounds.size.width - 32.0);
+    CGFloat cardTop = 8.0;
+    NSInteger rowCount = 0;
+    for (UIView *sub in card.subviews) if ([sub isKindOfClass:[DAILongPressMenuRowButton class]]) rowCount++;
+    card.frame = CGRectMake(16.0, cardTop, cardW, rowCount * rowH);
+    for (NSInteger i = 0; i < rowCount; i++) {
+        DAILongPressMenuRowButton *btn = (DAILongPressMenuRowButton *)[card viewWithTag:5000 + i];
+        btn.frame = CGRectMake(0, i * rowH, cardW, rowH);
+        btn.highlightOverlay.frame = btn.bounds;
+        UIImageView *icon = (UIImageView *)[btn viewWithTag:6000 + i];
+        icon.frame = CGRectMake(16.0, (rowH - 20.0) * 0.5, 20.0, 20.0);
+        UILabel *title = (UILabel *)[btn viewWithTag:7000 + i];
+        title.frame = CGRectMake(48.0, 0, MAX(24.0, cardW - 48.0 - 140.0), rowH);
+        UILabel *subtitle = (UILabel *)[btn viewWithTag:8000 + i];
+        subtitle.frame = CGRectMake(MAX(48.0, cardW - 134.0), 0, MIN(120.0, MAX(0.0, cardW - 48.0)), rowH);
+        UIView *separator = [btn viewWithTag:9000 + i];
+        if (separator) separator.frame = CGRectMake(48.0, rowH - 0.5, MAX(0.0, cardW - 62.0), 0.5);
+    }
 }
 
 static void DAILPResetDouyinLongPressStateFlags(void) {

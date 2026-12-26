@@ -178,7 +178,7 @@
 }
 
 - (void)showLoading:(NSString *)status {
-    self.badgeLabel.text = @"🎵 虎渐渐一键识曲";
+    self.badgeLabel.text = [NSString stringWithFormat:@"🎵 %@一键识曲", [DAIConfig pluginDisplayName]];
     self.titleLabel.text = @"正在识别背景音乐…";
     self.artistLabel.text = @"支持原声指纹识别";
     self.statusLabel.hidden = NO;

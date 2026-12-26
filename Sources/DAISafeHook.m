@@ -37,6 +37,7 @@ static BOOL DAITypeMatchesCode(const char *actualRaw, char expected) {
     switch (expected) {
         case 'v': return (c == 'v');
         case '@': return (c == '@' || c == '#');
+        case ':': return (c == ':');
         case 'B': return (c == 'B' || c == 'c' || c == 'C');
         case 'q': return (c == 'q' || c == 'Q' || c == 'i' || c == 'I' || c == 'l' || c == 'L' || c == 's' || c == 'S');
         case 'd': return (c == 'd');

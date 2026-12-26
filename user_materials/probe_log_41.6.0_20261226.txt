@@ -1,0 +1,424 @@
+全都能抖音助手 · 可复制真机运行与命中日志
+插件版本：1.0.2
+构建时间：2026-12-26_17:38
+抖音版本：41.6.0
+系统版本：Version 27.3 (Build 24C69)
+关注解锁：状态=已解锁 · 挂载命中=4 · 最近检测=等待检测
+底栏探测：AWENormalModeTabBar (5 项): AWENormalModeTabBarGeneralButton[首页] , AWENormalModeTabBarGeneralButton[朋友] , AWENormalModeTabBarGeneralPlusInnerButton[无文字] , AWENormalModeTabBarGeneralButton[消息] , AWENormalModeTabBarGeneralButton[我]
+日志范围：插件启动、Hook 挂载命中与类探测；不含账号、消息正文、媒体内容或 API Key。
+
+=== 1. 隐私 / 评论图保存 / 屏蔽更新 命中日志 ===
+全都能抖音助手 v1.0.2 · 隐私/评论图/屏蔽更新挂载自检
+开关：防已读=开 · 藏输入=开 · 评论去@=开 · 评论图保存=开 · 屏蔽更新=开
+✅ [评论去@] UIPasteboard.setString:
+✅ [评论图/表情保存] UIViewController.viewDidAppear: (评论与预览页自动注入长按)
+⚪ [屏蔽更新] AWEVersionUpdateManager.checkAppVersion
+⚪ [屏蔽更新] AWEVersionUpdateManager.showUpdateAlert
+⚪ [屏蔽更新] AWEVersionUpdateManager.startCheckVersion
+⚪ [屏蔽更新] AWEVersionUpdateManager.showUpdateAlertWithModel:
+⚪ [屏蔽更新] AWEVersionUpdateManager.checkVersionWithCompletion:
+⚪ [屏蔽更新] BDVersionUpdateManager.(class) (类不存在)
+⚪ [屏蔽更新] AWEAppUpgradeManager.(class) (类不存在)
+⚪ [屏蔽更新] AWEAppUpdateManager.(class) (类不存在)
+⚪ [防已读] TIMXOConversation.markAllMessagesAsReadWithCompletion:
+⚪ [防已读] TIMXOConversation.markAllMessagesAsReadWithMode:completion:
+⚪ [防已读] AWEIMConversation.(class) (类不存在)
+⚪ [防已读] IESIMConversation.(class) (类不存在)
+⚪ [隐藏输入状态] AWEIMMessageBaseViewController.sendTypingStatus
+⚪ [隐藏输入状态] AWEIMMessageBaseViewController.sendTypingStatusWithConversation:
+⚪ [隐藏输入状态] AWEIMChatInputViewController.(class) (类不存在)
+⚪ [隐藏输入状态] AWEIMTypingStatusManager.(class) (类不存在)
+⚪ [隐藏输入状态] AWEIMInputVC.(class) (类不存在)
+
+
+=== 2. 抖音原生保存无水印拦截 命中日志 ===
+全都能抖音助手 v1.0.2 · 原生保存无水印拦截自检
+开关状态：已开启
+⚪ [原生无水印] AWEShareDownloadChannel.shareWithContext:completion:
+⚪ [原生无水印] AWEShareDownloadChannel.share
+⚪ [原生无水印] AWEDownloadShareChannel.shareWithContext:completion:
+⚪ [原生无水印] AWEDownloadShareChannel.share
+⚪ [原生无水印] AWELongPressPanelDownloadViewModel.action
+⚪ [原生无水印] AWELongPressPanelDownloadViewModel.didClick
+⚪ [原生无水印] AWELongPressPanelSaveViewModel.action
+⚪ [原生无水印] AWEAwemeDownloadManager.downloadWithOptions:resultBlock:
+⚪ [原生无水印] AWEMediaDownloadManager.downloadWithOptions:resultBlock:
+⚪ [原生无水印] AWEVideoDownloadManager.startDownload:
+
+
+=== 3. 直播间增强 命中日志 ===
+全都能抖音助手 v1.0.2 · 直播间增强挂载自检
+当前配置：已开启：纯净清屏 · 屏蔽挂件 · 自动原画
+✅ [直播清屏/挂件] IESLiveAudienceViewController.viewDidLayoutSubviews
+⚪ [直播清屏/挂件] IESLiveAudienceInteractionViewController.(class)
+⚪ [直播清屏/挂件] IESLiveInteractionContainerViewController.(class)
+⚪ [直播清屏/挂件] HTSLiveAudienceViewController.(class)
+⚪ [直播视图] IESLiveContainerView.(class)
+⚪ [直播视图] IESLiveShortTouchAreaView.(class)
+✅ [直播视图] IESLivePublicScreenView.layoutSubviews
+⚪ [直播原画] IESLiveStreamPlayer.(class)
+⚪ [直播原画] IESLiveResolutionManager.(class)
+
+
+=== 4. 播放增强 挂载自检 ===
+全都能抖音助手 v1.0.2 · 播放增强挂载自检
+====================================
+当前启用项：连播 · 透明底栏 · 防清屏 · 评论暂停 · 常显进度 · 最高画质 · 纯净清屏 · 屏蔽锁屏卡 · 去广告 · 去直播 · <500赞
+已检测 Hook 节点：44 项
+
+✅ [自动连播] AWEFeedIPhoneAutoPlayManager.isAutoPlayOpen B16@0:8
+✅ [自动连播] AWEFeedIPhoneAutoPlayManager.autoPlayEnableWithReferString: B24@0:8@16
+✅ [自动连播] AWEFeedIPhoneAutoPlayManager.getFeedIphoneAutoPlayState B16@0:8
+⚪ [自动连播] AWEFeedModuleService.hasIphoneAutoPlaySwitch (方法不存在)
+⚪ [自动连播] AWEFeedModuleService.enableAutoPlayNextVideo (方法不存在)
+✅ [自动连播] AWEDetailFeedAutoNextContainer.isIphoneAutoPlayEnable B16@0:8
+✅ [连播兜底] AWEFeedTableViewController.videoControllerWillStartNextLoop: v24@0:8@16
+✅ [连播兜底] AWEAwemeDetailTableViewController.videoControllerWillStartNextLoop: v24@0:8@16
+✅ [连播兜底] AWEAwemeDetailTableViewController.playerWillStartNextLoop: v24@0:8@16
+✅ [连播兜底] AWEDPlayerVideoController.playerWillStartNextLoop: v24@0:8@16
+✅ [连播兜底] AWEDPlayerVideoController.playerWillLoopPlaying: v24@0:8@16
+✅ [连播兜底] AWEDPlayerVideoController_Merge.playerWillStartNextLoop: v24@0:8@16
+✅ [连播兜底] AWEDPlayerVideoController_Merge.playerWillLoopPlaying: v24@0:8@16
+✅ [连播兜底] AWEDPlayerViewController_Merge.playerWillStartNextLoop: v24@0:8@16
+✅ [连播兜底] AWEDPlayerViewController_Merge.playerWillLoopPlaying: v24@0:8@16
+✅ [连播兜底] AWEDPlayerFeedPlayerViewController.playerWillLoopPlaying: v24@0:8@16
+✅ [连播兜底] AWEPlayVideoViewController.playerWillLoopPlaying: v24@0:8@16
+✅ [默认倍速] AWEDPlayerSpeedController.setData: v24@0:8@16
+✅ [默认倍速] AWEDPlayerSpeedController.onPlayerPlay:ifPlay: v28@0:8@16B24
+✅ [默认倍速] AWEDPlayerSpeedController.viewWillAppear v16@0:8
+✅ [长按自定义倍速] AWEDPlayerSpeedController.setPlaybackRate: v20@0:8f16
+✅ [长按自定义倍速] AWEDPlayerVideoController.setPlaybackRate: v24@0:8d16
+✅ [长按自定义倍速] AWEDPlayerVideoController_Merge.setPlaybackRate: v24@0:8d16
+✅ [推荐过滤] AWEHotListDataController._refreshDataSourceWithArray:cleanRefresh:requestId: @36@0:8@16B24@28
+✅ [推荐过滤] AWEHotListDataController._loadmoreDataSourceWithArray:requestId: @32@0:8@16@24
+✅ [沉浸全屏·底栏] AWENormalModeTabBar.layoutSubviews v16@0:8
+✅ [沉浸全屏·底栏] AWENormalModeTabBar.didMoveToWindow v16@0:8
+✅ [沉浸全屏·底栏] AWENormalModeTabBar.p_setupUI v16@0:8
+✅ [沉浸全屏·底栏] AWENormalModeTabBar.p_initBackgroundView v16@0:8
+✅ [沉浸全屏·底栏] AWENormalModeTabBar.p_loadSkinContainerView v16@0:8
+✅ [沉浸全屏·底栏] AWENormalModeTabBar.setBackgroundImagesHidden: v20@0:8B16
+✅ [沉浸全屏·底栏] AWENormalModeTabBar.setCompactBGColorFill: v20@0:8B16
+✅ [沉浸全屏·底栏] AWETabBarSkinContainerView.layoutSubviews v16@0:8
+✅ [沉浸全屏·底栏] AWEFeedTableViewController.setTabbarSnapshotView: v24@0:8@16
+✅ [沉浸全屏·Feed表] AWEFeedTableView.layoutSubviews 全屏延伸至底栏下方
+✅ [沉浸全屏·交互层] AWEPlayInteractionViewController.viewDidLayoutSubviews 交互容器抬高至底栏上方
+✅ [常显进度条] AWEFeedProgressSlider.setAlpha:/setLimitUpperActionArea: 原生滑块常显+左右时间
+✅ [实时进度时间] AWEPlayInteractionProgressController.updateProgressSliderWithTime:totalDuration: 实时同步当前/总时长
+✅ [实时进度时间] AWEDProgressCoreContainer.updateProgressSliderWithTime:totalDuration: 实时同步当前/总时长
+✅ [防双指清屏] AFDPinchZoomEventTracker.configWithPureModeVC:isEnterPinchView:isPinchTransition: v32@0:8@16B24B28
+✅ [防双指清屏] AWEFeedPlayControlImpl.PureModePageCollectionView.gestureRecognizerShouldBegin: B24@0:8@16
+✅ [防双指清屏] AWEFeedTableViewController.viewDidAppear: v20@0:8B16
+✅ [屏蔽锁屏卡片] MPNowPlayingInfoCenter.setNowPlayingInfo: 拦截锁屏/控制中心播放卡片
+⚪ [强制最高画质] AWEVideoModel.bitRateModels/bitRate 优先按最高码率排序
+
+说明：✅ 表示当前抖音运行时方法签名完全匹配并已生效；⚪ 表示该类未命中（若同类已有 ✅ 兜底则功能照常生效）。
+
+=== 5. 消息防撤回 挂载自检 ===
+虎渐渐抖音助手 v1.0.2 · 私信防撤回挂载自检
+====================================
+当前状态：已开启 · 实时守护私信防撤回
+角标贴附统计：已贴附 0 次 · 最近消息Cell=未进入聊天页 · ID提取=兜底文本匹配
+已检测 Hook 节点：13 项
+
+✅ TIMXOMessage.setContent: v24@0:8@16
+✅ TIMXOMessage.content @16@0:8
+✅ TIMXOMessage.setRecalled: v20@0:8B16
+✅ TIMXOMessage.recalled B16@0:8
+✅ TIMXOMessage.applyAttributesFromModel: v24@0:8@16
+✅ TIMXOMessage.applyAttributesFromModelV2: v24@0:8@16
+✅ AWEIMMessageViewModel.setupWithMessage: v24@0:8@16
+✅ AWEIMMessageListViewController.tableView:willDisplayCell:forRowAtIndexPath: v40@0:8@16@24@32
+✅ AWEIMMessageListViewController.viewDidAppear: v20@0:8B16
+✅ IESIMMessageListViewController.tableView:willDisplayCell:forRowAtIndexPath: v40@0:8@16@24@32
+✅ IESIMMessageListViewController.viewDidAppear: v20@0:8B16
+✅ AWEIMMessageBaseViewController.viewDidAppear: v20@0:8B16
+✅ AWEIMMessageBaseTableViewCell.layoutSubviews v16@0:8
+
+说明：✅ 表示当前抖音运行时签名完全匹配；本模块严格原样透传所有正常消息，绝不干扰私信收发。
+
+=== 6. 当前抖音运行时专项类探测 ===
+[1.私信已读/输入状态类]
+• TIMXOMessageReadReceiptFlushDataManager -> read_receipt_dispatch_async: [v24@0:8@?16], flushParticipantReadReceipts:inConversation: [v32@0:8@16@24], readReceiptQueue [@16@0:8]
+• TIMXOMessageReadReceipt -> reloadReadReceiptItemsFromDatabase [v16@0:8], updateReceiptItemsWithReadIndexes: [v24@0:8@16], updateReadIndex:andReadOrder:ofParticipant: [v40@0:8q16q24q32]
+• TIMXOConversationReadReceipt -> reloadReadReceiptWithModels:requestFrom:completion: [v40@0:8@16@24@32], fetchReadIndexOfParticipantsWithRequestFrom:models:completion: [v40@0:8@16@24@?32], addWeakReadReceiptCallbackFromServer: [v24@0:8@16]
+• TIMXOConversationReadReceiptRequestModel
+• TIMXOConversationReadReceiptReponseModel
+• TIMXOConversationReadReceiptCallback
+• AWEIMChatListServiceReadReceiptModel
+• AWEIMMessageReadReceiptModel
+[2.官方更新弹窗类]
+• AWESearchGeneralColumnUpgradeManager -> showSwitchLayoutToastWith:enterMethod:searchID:searchKeyWord: [v48@0:8q16@24@32@40], shouldShowLayoutToastWithContext: [B24@0:8@16], didShowSwitchToastRecord [v16@0:8]
+• AWEAccountForceUpgradeManager -> showUpgradeAPPPanelWithMessage:completion: [v32@0:8@16@?24], showIdentityUpgradeAPPPanelWithTitle:message:confirmTitle:cancelTitle:completion: [B56@0:8@16@24@32@40@?48], clickUpgradeButton [v16@0:8]
+• AWEVersionUpdateReleaseModel -> latestPublishingVersion [@16@0:8], setLatestPublishingVersion: [v24@0:8@16], latestPublishedVersion [@16@0:8]
+• AWEVersionUpdateWorkflow -> startVersionUpdateWorkflow:completion: [v32@0:8@16@?24], showLoadingView [v16@0:8], showLoading [B16@0:8]
+• AWEVersionUpdateForcePopupEvent
+• AWEVersionUpdateColdLaunchDelayTriggerEvent
+• AWEVersionUpdatePopup -> isShowing [B16@0:8], showDialog [v16@0:8], showInfoPanel [v16@0:8]
+• AWEVersionUpdateForcePopupPlugin
+[3.原生保存/下载通道类]
+• AWEKnowledgeSwiftImpl.VideoMediaDownloader
+• AWEKnowledgeSwiftImpl.LivePhotoMediaDownloader
+• AWEKnowledgeSwiftImpl.ImageMediaDownloader
+• AWEIMAwemeMediaDownloaderContext
+• AWEIMMessageAttachmentDownloadViewModel -> downloadResourceType [Q16@0:8], setDownloadResourceType: [v24@0:8Q16], downloadResourceUrlModel [@16@0:8]
+• AWEStudioMediaDownloaderImpl -> downloadVideoWithURLGoup:destinationURL:progress:completionHandler: [v48@0:8@16@24@?32@?40]
+• AWECloudAlbumDetailDownloadViewModel -> notifyDownloadShouldExitSelectMode [v16@0:8], downloadAssets: [v24@0:8@16], downloadTrigger [@?16@0:8]
+• AWEStudioAwemeDownloadConfig
+[4.评论图片/表情包预览类]
+• AWECommentPanelListSwiftImpl.CommentImageViewMonitor
+• AWECommentInputViewSwiftImpl.CommentInputStickerContentModel
+• AWECommentInputViewSwiftImpl.CommentInputImageExtraInfo
+• AWECommentInputViewSwiftImpl.CommentInputImageContentModel
+• AWECommentImageToAwemePublishParamProvider
+• AWEPOICommentAlbumImageAttachedInfo
+• AWEFeedCommentStickerDisplayHandler
+• AWEShowYszCommentSyncToPostPreviewControl
+[5.直播间清屏/挂件/画质类]
+• HTSLiveECStreamPlayerProviderIESECBridger
+• IESLiveInteractiveSuperResolutionManager -> updateServerSuperResolutionWithMixRegions: [v24@0:8@16], updateSuperResolutionWithCanvasSize:mixRegions:sessions:uilayout: [v56@0:8{CGSize=dd}16@32@40q48]
+• IESLivePlaybackVideoCacheResolution -> resolutionTypeWithKey: [Q24@0:8@16], resolutionType [Q16@0:8]
+• IESLivePlaybackResolutionLiveItem
+• IESLivePlaybackPaidStreamPlayerPlugin
+• IESLivePaidStreamPlayerPlugin -> startToShowPipWithShowType: [v24@0:8Q16], closePipWithShowType: [v24@0:8Q16]
+• IESLivePlaybackResolutionStateUtil
+• IESLiveGiftAnimationSuperResolutionConfig -> superResolutionTriggerTypeWithEffectID:triggerBySelf: [Q28@0:8@16B24]
+• IESLiveResolutionChooseViewBaseConfig -> resolutionItemArray [@16@0:8], setResolutionItemArray: [v24@0:8@16]
+• IESLivePlaybackResolutionChooseViewConfig
+
+最近 236 条运行记录：
+[12-26 18:44:17] 全都能抖音助手已注入，开始轻量初始化
+[12-26 18:44:18] 关注解锁门禁挂载完成（命中 4 项，当前状态=未解锁）
+[12-26 18:44:18] Hook skipped AWEFeedModuleService.hasIphoneAutoPlaySwitch (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEFeedModuleService.enableAutoPlayNextVideo (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEFeedTableViewController.playerWillStartNextLoop: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEFeedTableViewController.playerWillLoopPlaying: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEAwemeDetailTableViewController.playerWillLoopPlaying: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEDPlayerVideoController.videoControllerWillStartNextLoop: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEDPlayerVideoController_Merge.videoControllerWillStartNextLoop: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEDPlayerViewController.videoControllerWillStartNextLoop: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEDPlayerViewController.playerWillStartNextLoop: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEDPlayerViewController.playerWillLoopPlaying: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEDPlayerViewController_Merge.videoControllerWillStartNextLoop: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEDPlayerFeedPlayerViewController.videoControllerWillStartNextLoop: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEDPlayerFeedPlayerViewController.playerWillStartNextLoop: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEPlayVideoViewController.videoControllerWillStartNextLoop: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEPlayVideoViewController.playerWillStartNextLoop: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWENormalModeTabBarBlurView.layoutSubviews (selector not directly owned)
+[12-26 18:44:18] Hook skipped TTPlayerView.setFrame: (selector not directly owned)
+[12-26 18:44:18] Hook skipped TTPlayerView2.setFrame: (selector not directly owned)
+[12-26 18:44:18] Hook skipped TVLPlayerView.setFrame: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEStoryContainerCollectionView.layoutSubviews (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEDPlayerProgressContainerView.layoutSubviews (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEPlayInteractionProgressContainerView.layoutSubviews (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEFeedTableViewController.setIsCommentPanelShowing: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEAwemeDetailTableViewController.setIsCommentPanelShowing: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEPlayInteractionViewController.setIsCommentPanelShowing: (selector not directly owned)
+[12-26 18:44:18] Hook skipped AWEVideoModel.bitRateModels (method missing)
+[12-26 18:44:18] Hook skipped AWEVideoModel.bitRate (method missing)
+[12-26 18:44:18] 琉璃液态主题挂载完成（命中 2 项，原生玻璃=YES）
+[12-26 18:44:18] 长按快捷卡片挂载完成（命中 3 项）
+[12-26 18:44:18] Hook skipped AWEDownloadShareChannel.shareWithContext:completion: (method missing)
+[12-26 18:44:18] Hook skipped AWEDownloadShareChannel.share (return type mismatch)
+[12-26 18:44:18] Hook skipped AWELongPressPanelDownloadViewModel.action (return type mismatch)
+[12-26 18:44:18] Hook skipped AWELongPressPanelDownloadViewModel.didClick (method missing)
+[12-26 18:44:18] Hook skipped AWELongPressPanelSaveViewModel.action (return type mismatch)
+[12-26 18:44:18] 原生保存按钮无水印拦截挂载完成（命中 0 / 10 项）
+[12-26 18:44:18] Hook skipped AWEUserModel.uniqueID (method missing)
+[12-26 18:44:18] Hook skipped AWEUserModel.ipLocation (method missing)
+[12-26 18:44:18] Hook skipped AWEUserModel.totalFavorited (method missing)
+[12-26 18:44:18] Hook skipped AWEUserModel.coverURL (method missing)
+[12-26 18:44:18] Hook skipped AWEUserModel.whiteCoverURL (method missing)
+[12-26 18:44:18] 伪装主页挂载完成（AWEUserModel=9项, 41.6主页VC=3项, UID=待进主页捕获）
+[12-26 18:44:18] 基础模块初始化完成
+[12-26 18:44:19] 底栏探测命中：AWENormalModeTabBar (5 项): AWENormalModeTabBarGeneralButton[首页] , AWENormalModeTabBarGeneralButton[朋友] , AWENormalModeTabBarGeneralPlusInnerButton[无文字] , AWENormalModeTabBarGeneralButton[消息] , AWENormalModeTabBarGeneralButton[我]
+[12-26 18:44:19] Hook skipped IESLivePlayerController.switchQualityWithKey: (method missing)
+[12-26 18:44:19] Hook skipped IESLivePlayerController.setCurrentResolution: (method missing)
+[12-26 18:44:19] Hook skipped IESLivePlayerController.setResolutionWithKey: (method missing)
+[12-26 18:44:19] Hook skipped IESLivePlayerController.defaultResolutionKey (method missing)
+[12-26 18:44:19] Hook skipped IESLivePlayerController.defaultQualityKey (method missing)
+[12-26 18:44:19] Hook skipped IESLiveStreamPlayerModel.switchQualityWithKey: (method missing)
+[12-26 18:44:19] Hook skipped IESLiveStreamPlayerModel.setCurrentResolution: (method missing)
+[12-26 18:44:19] Hook skipped IESLiveStreamPlayerModel.setResolutionWithKey: (method missing)
+[12-26 18:44:19] Hook skipped IESLiveStreamPlayerModel.defaultResolutionKey (method missing)
+[12-26 18:44:19] Hook skipped IESLiveStreamPlayerModel.defaultQualityKey (method missing)
+[12-26 18:44:19] 直播间增强挂载完成（命中 2 项）
+[12-26 18:44:19] Hook skipped AWEVersionUpdateManager.checkAppVersion (method missing)
+[12-26 18:44:19] Hook skipped AWEVersionUpdateManager.showUpdateAlert (method missing)
+[12-26 18:44:19] Hook skipped AWEVersionUpdateManager.startCheckVersion (method missing)
+[12-26 18:44:19] Hook skipped AWEVersionUpdateManager.showUpdateAlertWithModel: (method missing)
+[12-26 18:44:19] Hook skipped AWEVersionUpdateManager.checkVersionWithCompletion: (method missing)
+[12-26 18:44:19] Hook skipped TIMXOConversation.markAllMessagesAsReadWithCompletion: (method missing)
+[12-26 18:44:19] Hook skipped TIMXOConversation.markAllMessagesAsReadWithMode:completion: (arg 0 type mismatch)
+[12-26 18:44:19] Hook skipped AWEIMMessageBaseViewController.sendTypingStatus (method missing)
+[12-26 18:44:19] Hook skipped AWEIMMessageBaseViewController.sendTypingStatusWithConversation: (method missing)
+[12-26 18:44:19] 隐私/评论图保存/屏蔽更新挂载完成（命中 2 项）
+[12-26 18:44:19] 扩展与直播模块初始化完成
+[12-26 18:44:20] 抖音进入前台，执行前台检查
+[12-26 18:44:48] 关注解锁成功：当前登录账号即为作者本人
+[12-26 18:45:00] 打开 4 底栏液态玻璃设置中心
+[12-26 18:45:05] 打开功能：消息防撤回与 SQLite 归档
+[12-26 18:45:10] 打开功能：作者最新公告与检查更新
+[12-26 18:45:13] 打开功能：作者最新公告与检查更新
+[12-26 18:45:15] 打开功能：配置导入与导出备份（JSON）
+[12-26 18:45:16] 打开功能：作者最新公告与检查更新
+[12-26 18:45:21] 打开功能：官方 TG 频道与作者主页
+[12-26 18:45:24] 打开功能：运行日志与 41.6.0 命中探测（可复制）
+[12-26 18:45:24] 打开可复制运行日志
+[12-26 18:45:28] 打开功能：抖音运行时探测
+[12-26 18:45:28] 打开抖音运行时探测
+[12-26 18:45:39] 打开 4 底栏液态玻璃设置中心
+[12-26 18:45:40] 快捷悬浮球已开启
+[12-26 18:45:42] 打开功能：底栏外观与磨砂调节
+[12-26 18:46:10] 媒体保存面板打开（命中作品=YES, 视频线路=4, 画质档位=0, 图集=1）
+[12-26 18:46:14] 抖音进入前台，执行前台检查
+[12-26 18:47:01] 打开 4 底栏液态玻璃设置中心
+[12-26 18:47:03] 打开功能：秒过小程序广告
+[12-26 18:47:07] Hook skipped BDARewardedVideoAdBaseController.rewardOneMore (return type mismatch)
+[12-26 18:47:07] Hook skipped BDARAdBaseAlert.rewardOneMore (return type mismatch)
+[12-26 18:47:08] Hook skipped BDARewardedVideoAdBaseController.rewardOneMore (return type mismatch)
+[12-26 18:47:08] Hook skipped BDARAdBaseAlert.rewardOneMore (return type mismatch)
+[12-26 18:47:46] 全都能抖音助手已注入，开始轻量初始化
+[12-26 18:47:48] 关注解锁门禁挂载完成（命中 4 项，当前状态=已解锁）
+[12-26 18:47:48] Hook skipped AWEFeedModuleService.hasIphoneAutoPlaySwitch (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEFeedModuleService.enableAutoPlayNextVideo (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEFeedTableViewController.playerWillStartNextLoop: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEFeedTableViewController.playerWillLoopPlaying: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEAwemeDetailTableViewController.playerWillLoopPlaying: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEDPlayerVideoController.videoControllerWillStartNextLoop: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEDPlayerVideoController_Merge.videoControllerWillStartNextLoop: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEDPlayerViewController.videoControllerWillStartNextLoop: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEDPlayerViewController.playerWillStartNextLoop: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEDPlayerViewController.playerWillLoopPlaying: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEDPlayerViewController_Merge.videoControllerWillStartNextLoop: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEDPlayerFeedPlayerViewController.videoControllerWillStartNextLoop: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEDPlayerFeedPlayerViewController.playerWillStartNextLoop: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEPlayVideoViewController.videoControllerWillStartNextLoop: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEPlayVideoViewController.playerWillStartNextLoop: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWENormalModeTabBarBlurView.layoutSubviews (selector not directly owned)
+[12-26 18:47:48] Hook skipped TTPlayerView.setFrame: (selector not directly owned)
+[12-26 18:47:48] Hook skipped TTPlayerView2.setFrame: (selector not directly owned)
+[12-26 18:47:48] Hook skipped TVLPlayerView.setFrame: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEStoryContainerCollectionView.layoutSubviews (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEDPlayerProgressContainerView.layoutSubviews (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEPlayInteractionProgressContainerView.layoutSubviews (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEFeedTableViewController.setIsCommentPanelShowing: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEAwemeDetailTableViewController.setIsCommentPanelShowing: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEPlayInteractionViewController.setIsCommentPanelShowing: (selector not directly owned)
+[12-26 18:47:48] Hook skipped AWEVideoModel.bitRateModels (method missing)
+[12-26 18:47:48] Hook skipped AWEVideoModel.bitRate (method missing)
+[12-26 18:47:48] 琉璃液态主题挂载完成（命中 2 项，原生玻璃=YES）
+[12-26 18:47:48] 长按快捷卡片挂载完成（命中 3 项）
+[12-26 18:47:48] Hook skipped AWEDownloadShareChannel.shareWithContext:completion: (method missing)
+[12-26 18:47:48] Hook skipped AWEDownloadShareChannel.share (return type mismatch)
+[12-26 18:47:48] Hook skipped AWELongPressPanelDownloadViewModel.action (return type mismatch)
+[12-26 18:47:48] Hook skipped AWELongPressPanelDownloadViewModel.didClick (method missing)
+[12-26 18:47:48] Hook skipped AWELongPressPanelSaveViewModel.action (return type mismatch)
+[12-26 18:47:48] 原生保存按钮无水印拦截挂载完成（命中 0 / 10 项）
+[12-26 18:47:48] Hook skipped AWEUserModel.uniqueID (method missing)
+[12-26 18:47:48] Hook skipped AWEUserModel.ipLocation (method missing)
+[12-26 18:47:48] Hook skipped AWEUserModel.totalFavorited (method missing)
+[12-26 18:47:48] Hook skipped AWEUserModel.coverURL (method missing)
+[12-26 18:47:48] Hook skipped AWEUserModel.whiteCoverURL (method missing)
+[12-26 18:47:48] 伪装主页挂载完成（AWEUserModel=9项, 41.6主页VC=3项, UID=待进主页捕获）
+[12-26 18:47:48] 基础模块初始化完成
+[12-26 18:47:48] 底栏探测命中：AWENormalModeTabBar (5 项): AWENormalModeTabBarGeneralButton[首页] , AWENormalModeTabBarGeneralButton[朋友] , AWENormalModeTabBarGeneralPlusInnerButton[无文字] , AWENormalModeTabBarGeneralButton[消息] , AWENormalModeTabBarGeneralButton[我]
+[12-26 18:47:48] Hook skipped IESLivePlayerController.switchQualityWithKey: (method missing)
+[12-26 18:47:48] Hook skipped IESLivePlayerController.setCurrentResolution: (method missing)
+[12-26 18:47:48] Hook skipped IESLivePlayerController.setResolutionWithKey: (method missing)
+[12-26 18:47:48] Hook skipped IESLivePlayerController.defaultResolutionKey (method missing)
+[12-26 18:47:48] Hook skipped IESLivePlayerController.defaultQualityKey (method missing)
+[12-26 18:47:48] Hook skipped IESLiveStreamPlayerModel.switchQualityWithKey: (method missing)
+[12-26 18:47:48] Hook skipped IESLiveStreamPlayerModel.setCurrentResolution: (method missing)
+[12-26 18:47:48] Hook skipped IESLiveStreamPlayerModel.setResolutionWithKey: (method missing)
+[12-26 18:47:48] Hook skipped IESLiveStreamPlayerModel.defaultResolutionKey (method missing)
+[12-26 18:47:48] Hook skipped IESLiveStreamPlayerModel.defaultQualityKey (method missing)
+[12-26 18:47:48] 直播间增强挂载完成（命中 2 项）
+[12-26 18:47:48] Hook skipped AWEVersionUpdateManager.checkAppVersion (method missing)
+[12-26 18:47:48] Hook skipped AWEVersionUpdateManager.showUpdateAlert (method missing)
+[12-26 18:47:48] Hook skipped AWEVersionUpdateManager.startCheckVersion (method missing)
+[12-26 18:47:48] Hook skipped AWEVersionUpdateManager.showUpdateAlertWithModel: (method missing)
+[12-26 18:47:48] Hook skipped AWEVersionUpdateManager.checkVersionWithCompletion: (method missing)
+[12-26 18:47:48] Hook skipped TIMXOConversation.markAllMessagesAsReadWithCompletion: (method missing)
+[12-26 18:47:48] Hook skipped TIMXOConversation.markAllMessagesAsReadWithMode:completion: (arg 0 type mismatch)
+[12-26 18:47:48] Hook skipped AWEIMMessageBaseViewController.sendTypingStatus (method missing)
+[12-26 18:47:48] Hook skipped AWEIMMessageBaseViewController.sendTypingStatusWithConversation: (method missing)
+[12-26 18:47:48] 隐私/评论图保存/屏蔽更新挂载完成（命中 2 项）
+[12-26 18:47:48] 扩展与直播模块初始化完成
+[12-26 18:47:49] 抖音进入前台，执行前台检查
+[12-26 18:47:52] Hook skipped BDARewardedVideoAdBaseController.rewardOneMore (return type mismatch)
+[12-26 18:47:52] Hook skipped BDARAdBaseAlert.rewardOneMore (return type mismatch)
+[12-26 18:48:55] 打开 4 底栏液态玻璃设置中心
+[12-26 18:49:01] 打开功能：作品详细数据
+[12-26 18:49:05] 打开 4 底栏液态玻璃设置中心
+[12-26 18:49:27] 打开功能：伪装主页（右上角一键克隆）
+[12-26 18:49:51] 打开 4 底栏液态玻璃设置中心
+[12-26 18:49:54] 打开功能：本地刷礼
+[12-26 18:50:04] 打开功能：私信隐私与评论增强
+[12-26 18:50:18] 打开功能：防误触与直播人数
+[12-26 18:50:20] 打开功能：消息防撤回与 SQLite 归档
+[12-26 18:50:22] Hook skipped AWEIMReusableCommonCell.layoutSubviews (selector not directly owned)
+[12-26 18:50:24] 打开功能：云端主题与配色（热更新）
+[12-26 18:50:55] 打开 4 底栏液态玻璃设置中心
+[12-26 18:51:26] 打开功能：云端主题与配色（热更新）
+[12-26 18:52:47] 打开功能：直播间增强（清屏 / 去挂件 / 原画）
+[12-26 18:55:49] 打开功能：播放增强
+[12-26 18:56:07] 打开功能：底栏外观与磨砂调节
+[12-26 18:56:10] 打开功能：播放增强
+[12-26 18:56:41] 打开 4 底栏液态玻璃设置中心
+[12-26 18:56:43] 打开功能：播放增强
+[12-26 18:58:27] 打开功能：底栏外观与磨砂调节
+[12-26 18:58:53] 抖音进入前台，执行前台检查
+[12-26 18:59:08] 抖音进入前台，执行前台检查
+[12-26 18:59:17] 抖音进入前台，执行前台检查
+[12-26 19:03:12] 抖音进入前台，执行前台检查
+[12-26 19:03:14] 打开 4 底栏液态玻璃设置中心
+[12-26 19:07:52] 抖音进入前台，执行前台检查
+[12-26 19:16:28] 打开功能：AI 视频助手（Keychain 加密）
+[12-26 19:16:34] 打开功能：配置导入与导出备份（JSON）
+[12-26 19:17:18] 打开功能：配置导入与导出备份（JSON）
+[12-26 19:18:33] 打开功能：官方 TG 频道与作者主页
+[12-26 19:18:37] 打开功能：官方 TG 频道与作者主页
+[12-26 19:18:42] 打开功能：关于与声明
+[12-26 19:18:49] 打开功能：官方 TG 频道与作者主页
+[12-26 19:19:00] 打开功能：使用说明
+[12-26 19:19:06] 打开功能：私信隐私与评论增强
+[12-26 19:19:09] 打开功能：本地刷礼
+[12-26 19:19:12] 打开功能：防误触与直播人数
+[12-26 19:23:23] 抖音进入前台，执行前台检查
+[12-26 19:23:26] 抖音进入前台，执行前台检查
+[12-26 19:24:54] 打开 4 底栏液态玻璃设置中心
+[12-26 19:24:55] 打开功能：云端主题与配色（热更新）
+[12-26 19:24:56] 打开功能：底栏外观与磨砂调节
+[12-26 19:25:00] 打开功能：底栏外观与磨砂调节
+[12-26 19:25:02] 打开功能：播放增强
+[12-26 19:25:11] 打开功能：顶栏移除
+[12-26 19:25:19] 打开功能：直播间增强（清屏 / 去挂件 / 原画）
+[12-26 19:25:21] 打开功能：发布时间与属地
+[12-26 19:25:23] 打开功能：秒过小程序广告
+[12-26 19:25:25] 打开功能：作品详细数据
+[12-26 19:25:27] 打开 4 底栏液态玻璃设置中心
+[12-26 19:25:32] 打开功能：作品解析接口配置
+[12-26 19:25:36] 打开功能：消息防撤回与 SQLite 归档
+[12-26 19:25:37] 打开功能：私信隐私与评论增强
+[12-26 19:25:40] 打开功能：伪装主页（右上角一键克隆）
+[12-26 19:25:46] 打开功能：主页数据自定义
+[12-26 19:25:59] 打开功能：主页数据自定义
+[12-26 19:26:00] 打开功能：伪装主页（右上角一键克隆）
+[12-26 19:26:03] 打开功能：主页数据自定义
+[12-26 19:26:08] 打开功能：防误触与直播人数
+[12-26 19:26:09] Hook skipped UIControl.sendAction:to:forEvent: (arg 0 type mismatch)
+[12-26 19:26:09] Hook skipped AWEPlayInteractionUserAvatarFollowPromptController.shouldHandlePadFollowPromptTap: (return type mismatch)
+[12-26 19:26:09] Hook skipped AWEPlayInteractionLikeElementViewModel.onVideoPlayerViewDoubleClickedAtPoint: (arg 0 type mismatch)
+[12-26 19:26:09] Hook skipped AWEPlayInteractionLikeElementViewModel.feedDoubleClickGuideLogin (return type mismatch)
+[12-26 19:26:09] Hook skipped AWEPlayInteractionMusicFavoriteElement.buttonClicked: (arg 0 type mismatch)
+[12-26 19:26:09] Hook skipped AWEPlayInteractionLikeElement.isDoubleClickAlienationOffCmdActivate (return type mismatch)
+[12-26 19:26:09] Hook skipped AWEPlayInteractionLikeElement.isScreenDoubleClick (return type mismatch)
+[12-26 19:26:09] Hook skipped AWEPlayInteractionLikeElement.setIsScreenDoubleClick: (arg 0 type mismatch)
+[12-26 19:26:09] Hook skipped AWEPlayInteractionLikeElement.doubleClickAnimationView (return type mismatch)
+[12-26 19:26:09] Hook skipped AWEPlayInteractionFavoriteElement.buttonClicked: (arg 0 type mismatch)
+[12-26 19:26:12] 打开功能：自动续火花
+[12-26 19:26:14] 打开功能：关注清理
+[12-26 19:37:10] 抖音进入前台，执行前台检查
+[12-26 19:37:11] 打开 4 底栏液态玻璃设置中心
+[12-26 19:37:15] 打开功能：运行日志与 41.6.0 命中探测（可复制）
+[12-26 19:37:15] 打开可复制运行日志

@@ -1,0 +1,1365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>全都能抖音助手 · 电脑端 UI 预览与标注工作台</title>
+<style>
+  :root {
+    --bg: #0b0d14;
+    --panel: #131722;
+    --panel-border: rgba(255,255,255,0.10);
+    --text: #f8fafc;
+    --sub: #94a3b8;
+    --amber: #f59e0b;
+    --amber-soft: rgba(245,158,11,0.18);
+    --green: #10b981;
+    --red: #f43f5e;
+    --blue: #3b82f6;
+    --purple: #a855f7;
+    --pink: #ec4899;
+    --phone-bg: #11131a;
+    --card-bg: #1c202c;
+    --card-border: rgba(255,255,255,0.10);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: radial-gradient(circle at 18% 12%, #1b2236 0%, #0b0d14 55%);
+    color: var(--text);
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Top Studio Toolbar */
+  .studio-bar {
+    height: 58px;
+    background: rgba(15, 18, 28, 0.94);
+    border-bottom: 1px solid var(--panel-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .studio-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 15px;
+    white-space: nowrap;
+  }
+  .studio-badge {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: var(--amber-soft);
+    color: #fcd34d;
+    border: 1px solid rgba(245,158,11,0.35);
+  }
+  .mode-group {
+    display: flex;
+    background: rgba(255,255,255,0.06);
+    padding: 4px;
+    border-radius: 12px;
+    gap: 4px;
+  }
+  .mode-btn {
+    border: none;
+    background: transparent;
+    color: var(--sub);
+    padding: 7px 13px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.16s;
+  }
+  .mode-btn.active {
+    background: var(--amber);
+    color: #0b0d14;
+  }
+  .mode-btn:hover:not(.active) { color: #fff; background: rgba(255,255,255,0.08); }
+  .bar-actions { display: flex; gap: 8px; }
+  .btn {
+    border: 1px solid var(--panel-border);
+    background: rgba(255,255,255,0.07);
+    color: var(--text);
+    padding: 7px 12px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .btn:hover { background: rgba(255,255,255,0.13); }
+  .btn-primary {
+    background: var(--green);
+    color: #052e16;
+    border-color: transparent;
+  }
+  .btn-primary:hover { filter: brightness(1.08); background: var(--green); }
+  .btn-danger { color: #fda4af; border-color: rgba(244,63,94,0.35); }
+
+  /* 3-Column Studio Workspace */
+  .workspace {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 245px 1fr 370px;
+    overflow: hidden;
+  }
+
+  /* Left Sidebar: Screen Switcher */
+  .sidebar {
+    background: rgba(15, 18, 28, 0.78);
+    border-right: 1px solid var(--panel-border);
+    padding: 14px 12px;
+    overflow-y: auto;
+  }
+  .side-title {
+    font-size: 11px;
+    color: var(--sub);
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    margin: 12px 8px 6px;
+    font-weight: 700;
+  }
+  .side-title:first-child { margin-top: 2px; }
+  .screen-btn {
+    width: 100%;
+    text-align: left;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #cbd5e1;
+    padding: 9px 11px;
+    border-radius: 10px;
+    font-size: 13px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+    transition: all 0.15s;
+  }
+  .screen-btn:hover { background: rgba(255,255,255,0.06); color: #fff; }
+  .screen-btn.active {
+    background: rgba(245,158,11,0.16);
+    border-color: rgba(245,158,11,0.40);
+    color: #fde68a;
+    font-weight: 600;
+  }
+  .screen-tag {
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: rgba(255,255,255,0.09);
+    color: var(--sub);
+  }
+  .screen-btn.active .screen-tag { background: rgba(245,158,11,0.28); color: #fef3c7; }
+  .tip-box {
+    margin-top: 14px;
+    padding: 11px;
+    border-radius: 12px;
+    background: rgba(59,130,246,0.10);
+    border: 1px solid rgba(59,130,246,0.26);
+    font-size: 12px;
+    line-height: 1.55;
+    color: #bfdbfe;
+  }
+
+  /* Center Stage: iPhone 16 Pro Mockup */
+  .stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    overflow: auto;
+    position: relative;
+  }
+  .phone-shell {
+    width: 393px;
+    height: 816px;
+    max-height: calc(100vh - 96px);
+    background: #07080c;
+    border-radius: 50px;
+    padding: 11px;
+    box-shadow: 0 28px 80px rgba(0,0,0,0.75), inset 0 0 0 2px rgba(255,255,255,0.16);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  .phone-screen {
+    flex: 1;
+    background: var(--phone-bg);
+    border-radius: 40px;
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* iOS Status Bar & Dynamic Island */
+  .ios-status {
+    height: 46px;
+    padding: 12px 24px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 700;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 20;
+    background: rgba(17, 19, 26, 0.96);
+  }
+  .dynamic-island {
+    position: absolute;
+    left: 50%;
+    top: 10px;
+    transform: translateX(-50%);
+    width: 112px;
+    height: 30px;
+    background: #000;
+    border-radius: 20px;
+  }
+
+  /* Scrollable Screen Content */
+  .screen-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px 14px 96px;
+    position: relative;
+  }
+  .screen-body::-webkit-scrollbar { width: 4px; }
+  .screen-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 9px; }
+
+  /* Interactive Inspectable Elements */
+  [data-ui-id] {
+    position: relative;
+    transition: outline 0.12s, box-shadow 0.12s;
+  }
+  body.mode-inspect [data-ui-id]:hover,
+  body.mode-edit [data-ui-id]:hover,
+  body.mode-pin [data-ui-id]:hover {
+    outline: 1.5px dashed rgba(245, 158, 11, 0.85);
+    outline-offset: 2px;
+    cursor: pointer;
+  }
+  [data-ui-id].selected-el {
+    outline: 2px solid #38bdf8 !important;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.22);
+  }
+  .pin-dot {
+    position: absolute;
+    top: -9px;
+    right: -8px;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 5px;
+    border-radius: 99px;
+    background: #2563eb;
+    color: #fff;
+    border: 2px solid #fff;
+    font-size: 11px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 35;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.45);
+    pointer-events: none;
+  }
+  .edited-mark::after {
+    content: "已改字";
+    position: absolute;
+    top: -8px;
+    left: 6px;
+    font-size: 9px;
+    padding: 1px 5px;
+    border-radius: 6px;
+    background: var(--green);
+    color: #052e16;
+    font-weight: 800;
+    z-index: 30;
+    pointer-events: none;
+  }
+
+  /* In-Phone UI Components (Matching User Image #3 Aesthetic!) */
+  .hub-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 2px 10px;
+  }
+  .hub-title-row { display: flex; align-items: center; gap: 8px; }
+  .hub-title { font-size: 22px; font-weight: 800; letter-spacing: -0.3px; }
+  .hub-ver {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: rgba(255,255,255,0.10);
+    color: #cbd5e1;
+    font-weight: 600;
+  }
+  .hub-circles { display: flex; gap: 8px; }
+  .circle-btn {
+    width: 32px; height: 32px;
+    border-radius: 99px;
+    background: rgba(255,255,255,0.09);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: #f8fafc;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px;
+  }
+  .search-pill {
+    background: rgba(255,255,255,0.07);
+    border: 1px solid rgba(255,255,255,0.11);
+    border-radius: 16px;
+    padding: 10px 14px;
+    color: #94a3b8;
+    font-size: 13px;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .hero-card {
+    background: linear-gradient(145deg, rgba(35,41,58,0.96), rgba(23,27,39,0.96));
+    border: 1px solid rgba(255,255,255,0.13);
+    border-radius: 20px;
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  .row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .ios-switch {
+    width: 44px; height: 26px;
+    border-radius: 99px;
+    background: rgba(255,255,255,0.20);
+    position: relative;
+    flex-shrink: 0;
+  }
+  .ios-switch.on { background: var(--green); }
+  .ios-switch.amber.on { background: var(--amber); }
+  .ios-switch::after {
+    content: "";
+    width: 22px; height: 22px;
+    border-radius: 99px;
+    background: #fff;
+    position: absolute;
+    top: 2px; left: 2px;
+    transition: transform 0.16s;
+  }
+  .ios-switch.on::after { transform: translateX(18px); }
+  .chip-row { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .chip {
+    font-size: 11px;
+    padding: 5px 10px;
+    border-radius: 99px;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.10);
+    color: #e2e8f0;
+  }
+  .chip.active { background: rgba(245,158,11,0.22); border-color: rgba(245,158,11,0.5); color: #fde68a; }
+  .grid-2x2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .shortcut-card {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 18px;
+    padding: 13px 12px;
+    min-height: 92px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .shortcut-card.active-card {
+    border-color: rgba(16,185,129,0.55);
+    background: linear-gradient(145deg, rgba(16,185,129,0.14), rgba(28,32,44,0.96));
+  }
+  .sc-top { display: flex; align-items: center; justify-content: space-between; font-size: 18px; }
+  .sc-dot { width: 8px; height: 8px; border-radius: 99px; background: rgba(255,255,255,0.2); }
+  .shortcut-card.active-card .sc-dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .sc-title { font-size: 14px; font-weight: 700; margin-top: 8px; }
+  .sc-sub { font-size: 11px; color: var(--sub); margin-top: 3px; line-height: 1.3; }
+  .shortcut-card.active-card .sc-sub { color: #6ee7b7; }
+
+  .pill-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .pill-btn {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 99px;
+    padding: 10px 6px;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 600;
+    color: #f8fafc;
+  }
+
+  .section-lbl {
+    font-size: 12px;
+    color: var(--sub);
+    margin: 10px 4px 7px;
+    font-weight: 600;
+  }
+  .list-group {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 18px;
+    overflow: hidden;
+    margin-bottom: 12px;
+  }
+  .list-row {
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+  .list-row:last-child { border-bottom: none; }
+  .row-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+  .row-ico {
+    width: 30px; height: 30px;
+    border-radius: 9px;
+    background: rgba(255,255,255,0.08);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px; flex-shrink: 0;
+  }
+  .row-t { font-size: 14px; font-weight: 600; color: #f8fafc; }
+  .row-s { font-size: 11.5px; color: var(--sub); margin-top: 2px; line-height: 1.3; }
+  .row-val { font-size: 12px; font-weight: 600; color: #6ee7b7; white-space: nowrap; }
+  .row-val.danger { color: #fb7185; }
+  .row-val.muted { color: var(--sub); }
+
+  /* Floating 5-Tab Bottom Bar (Matching User Image #3 + Item #8!) */
+  .bottom-dock {
+    position: absolute;
+    left: 12px; right: 12px; bottom: 16px;
+    height: 58px;
+    background: rgba(20, 24, 34, 0.94);
+    backdrop-filter: blur(18px);
+    border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 28px;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    padding: 5px;
+    z-index: 25;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.55);
+  }
+  .dock-tab {
+    border: none;
+    background: transparent;
+    color: #94a3b8;
+    border-radius: 22px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    font-size: 10px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .dock-tab span.ico { font-size: 16px; line-height: 1; }
+  .dock-tab.active { background: #f8fafc; color: #0f172a; }
+
+  /* Theme Skin Cards */
+  .skin-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .skin-card {
+    border-radius: 16px;
+    padding: 12px;
+    border: 1px solid rgba(255,255,255,0.16);
+    min-height: 112px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .skin-kuromi { background: linear-gradient(135deg, #2a143d, #6b21a8 55%, #ec4899); }
+  .skin-cinna { background: linear-gradient(135deg, #0c4a6e, #38bdf8 60%, #e0f2fe); color: #0f172a; }
+  .skin-melody { background: linear-gradient(135deg, #831843, #f472b6 60%, #fce7f3); color: #3b0724; }
+  .skin-obsidian { background: linear-gradient(135deg, #0f172a, #1e293b 65%, #334155); }
+  .skin-tag {
+    align-self: flex-start;
+    font-size: 10px; font-weight: 700;
+    padding: 2px 7px; border-radius: 99px;
+    background: rgba(0,0,0,0.35); color: #fff;
+  }
+
+  /* Overlay Previews (Long-Press / Media Saver / Notice) */
+  .fake-video-bg {
+    background: linear-gradient(180deg, #1d2638 0%, #2a1f32 52%, #111521 100%);
+    border-radius: 18px;
+    padding: 14px;
+    min-height: 620px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    position: relative;
+  }
+  .lp-sheet {
+    background: rgba(24, 27, 36, 0.96);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 20px;
+    padding: 12px;
+  }
+  .lp-handle {
+    width: 36px; height: 4px; border-radius: 99px;
+    background: rgba(255,255,255,0.28);
+    margin: 0 auto 10px;
+  }
+  .modal-card {
+    background: rgba(22, 25, 34, 0.95);
+    border: 1px solid rgba(245,158,11,0.45);
+    border-radius: 22px;
+    padding: 16px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+  }
+  .primary-btn {
+    width: 100%;
+    padding: 12px;
+    border-radius: 13px;
+    border: none;
+    background: var(--amber);
+    color: #0b0d14;
+    font-weight: 800;
+    font-size: 14px;
+    margin-top: 10px;
+  }
+  .float-ball-preview {
+    position: absolute;
+    right: 12px;
+    top: 34%;
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    padding: 0;
+    border: 2px solid rgba(255,255,255,0.65);
+    box-shadow: 0 8px 22px rgba(0,0,0,0.55), 0 0 0 3px rgba(245,158,11,0.22);
+    overflow: hidden;
+    z-index: 30;
+    background: #11131a;
+  }
+  .float-ball-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .album-stage {
+    position: relative;
+    height: 280px;
+    border-radius: 16px;
+    overflow: hidden;
+    margin: 10px 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(255,255,255,0.14);
+  }
+  .album-arrow {
+    position: absolute;
+    top: 50%; transform: translateY(-50%);
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.22);
+    background: rgba(11,13,20,0.72);
+    color: #fff; font-size: 16px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .album-arrow.left { left: 10px; }
+  .album-arrow.right { right: 10px; }
+  .album-check {
+    position: absolute; top: 10px; right: 10px;
+    padding: 5px 10px; border-radius: 99px;
+    border: 1px solid rgba(255,255,255,0.25);
+    background: rgba(11,13,20,0.75);
+    color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .album-check.checked { background: var(--amber); color: #0b0d14; border-color: var(--amber); }
+  .album-thumbs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 10px; }
+  .album-thumb {
+    height: 40px; border-radius: 8px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; position: relative;
+    border: 2px solid transparent;
+  }
+  .album-thumb.active { border-color: #fff; }
+  .album-thumb.picked::after {
+    content: "✓"; position: absolute; top: -5px; right: -5px;
+    width: 15px; height: 15px; border-radius: 50%;
+    background: var(--amber); color: #0b0d14; font-size: 10px;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  /* Right Inspector Panel */
+  .inspector {
+    background: rgba(15, 18, 28, 0.92);
+    border-left: 1px solid var(--panel-border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .insp-scroll { flex: 1; overflow-y: auto; padding: 14px 16px; }
+  .insp-card {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .insp-h { font-size: 12px; font-weight: 700; color: #fde68a; margin-bottom: 8px; }
+  .code-loc {
+    font-family: Consolas, Menlo, monospace;
+    font-size: 11.5px;
+    background: rgba(0,0,0,0.42);
+    border: 1px solid rgba(255,255,255,0.10);
+    color: #7dd3fc;
+    padding: 7px 9px;
+    border-radius: 8px;
+    word-break: break-all;
+    margin-top: 5px;
+  }
+  label.f-lbl { display: block; font-size: 11.5px; color: var(--sub); margin: 8px 0 4px; }
+  input.f-in, textarea.f-in {
+    width: 100%;
+    background: rgba(0,0,0,0.38);
+    border: 1px solid rgba(255,255,255,0.14);
+    color: #fff;
+    border-radius: 9px;
+    padding: 8px 10px;
+    font-size: 13px;
+    font-family: inherit;
+  }
+  textarea.f-in { min-height: 66px; resize: vertical; }
+  .note-item {
+    background: rgba(37, 99, 235, 0.14);
+    border: 1px solid rgba(59, 130, 246, 0.35);
+    border-radius: 10px;
+    padding: 9px 10px;
+    margin-bottom: 8px;
+    font-size: 12px;
+  }
+  .note-item.text-edit {
+    background: rgba(16, 185, 129, 0.12);
+    border-color: rgba(16, 185, 129, 0.35);
+  }
+  .note-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-weight: 700; }
+  .note-del {
+    border: none; background: transparent; color: #fda4af; cursor: pointer; font-size: 11px;
+  }
+  .insp-footer {
+    padding: 12px 16px;
+    border-top: 1px solid var(--panel-border);
+    background: rgba(11, 13, 20, 0.95);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .toast-banner {
+    position: fixed;
+    top: 70px; left: 50%; transform: translateX(-50%);
+    background: #10b981; color: #052e16;
+    padding: 8px 16px; border-radius: 99px;
+    font-size: 13px; font-weight: 700;
+    z-index: 999; opacity: 0; pointer-events: none;
+    transition: opacity 0.2s;
+  }
+  .toast-banner.show { opacity: 1; }
+</style>
+</head>
+<body class="mode-inspect">
+
+<div class="toast-banner" id="toast">已复制到剪贴板</div>
+
+<header class="studio-bar">
+  <div class="studio-brand">
+    <span>✦ 全都能抖音助手 · 电脑 UI 预览与标注工作台</span>
+    <span class="studio-badge">v1.0.3 目标架构预览</span>
+  </div>
+  <div class="mode-group">
+    <button class="mode-btn active" data-mode="inspect" onclick="setMode('inspect')">🔍 点选看源码位置</button>
+    <button class="mode-btn" data-mode="edit" onclick="setMode('edit')">✏️ 点选直接改字</button>
+    <button class="mode-btn" data-mode="pin" onclick="setMode('pin')">📍 点选标 Bug / 提需求</button>
+  </div>
+  <div class="bar-actions">
+    <button class="btn btn-danger" onclick="clearAllChanges()">清空标注</button>
+    <button class="btn btn-primary" onclick="copyPromptForGPT()">📋 一键复制修改清单给 GPT / 反重力</button>
+  </div>
+</header>
+
+<div class="workspace">
+  <!-- Left: Screen Selector -->
+  <aside class="sidebar">
+    <div class="side-title">主面板 5 分栏（新架构）</div>
+    <button class="screen-btn active" data-screen="tab_home" onclick="switchScreen('tab_home')"><span>✨ 常用（首页快捷包）</span><span class="screen-tag">图3重做</span></button>
+    <button class="screen-btn" data-screen="tab_beauty" onclick="switchScreen('tab_beauty')"><span>🎨 美化（抖音皮肤/库洛米）</span><span class="screen-tag">独立页</span></button>
+    <button class="screen-btn" data-screen="tab_video" onclick="switchScreen('tab_video')"><span>🎬 视频（播放+下载+直播）</span><span class="screen-tag">合并页</span></button>
+    <button class="screen-btn" data-screen="tab_social" onclick="switchScreen('tab_social')"><span>💬 社交（防撤回/伪装）</span><span class="screen-tag">社交</span></button>
+    <button class="screen-btn" data-screen="tab_system" onclick="switchScreen('tab_system')"><span>⚙️ 系统（配置目录/公告）</span><span class="screen-tag">系统</span></button>
+
+    <div class="side-title">关键弹窗与二级页</div>
+    <button class="screen-btn" data-screen="ov_longpress" onclick="switchScreen('ov_longpress')"><span>📌 长按视频菜单</span><span class="screen-tag">修图1裁剪</span></button>
+    <button class="screen-btn" data-screen="ov_saver" onclick="switchScreen('ov_saver')"><span>⬇️ 无水印保存（无感）</span><span class="screen-tag">自动下载</span></button>
+    <button class="screen-btn" data-screen="ov_album_picker" onclick="switchScreen('ov_album_picker')"><span>🖼 图集滑动多选弹窗</span><span class="screen-tag">可交互试滑</span></button>
+    <button class="screen-btn" data-screen="ov_notice" onclick="switchScreen('ov_notice')"><span>📢 启动须知 / 关注解锁</span><span class="screen-tag">高清清晰</span></button>
+    <button class="screen-btn" data-screen="ov_shortcut_editor" onclick="switchScreen('ov_shortcut_editor')"><span>⚡ 快捷场景包编辑器</span><span class="screen-tag">类苹果自动化</span></button>
+
+    <div class="tip-box">
+      <strong>怎么用最省事：</strong><br/>
+      1. 切到「✏️ 改字」点任意文字就能直接改；<br/>
+      2. 切到「📍 标 Bug」点任意按钮打编号写意见；<br/>
+      3. 右上角点<strong>「一键复制修改清单」</strong>，发给我或 GPT，每条都会自动附带精确 <code>.m</code> 文件名和类名，绝不会找错地方！
+    </div>
+  </aside>
+
+  <!-- Center: Interactive iPhone Preview -->
+  <main class="stage">
+    <div class="phone-shell">
+      <div class="phone-screen">
+        <div class="ios-status">
+          <span>20:45</span>
+          <div class="dynamic-island"></div>
+          <span>5G 🔋</span>
+        </div>
+        <div class="screen-body" id="screenBody"></div>
+        <div class="float-ball-preview" data-ui-id="floating_ball_icon" title="你的自定义圆形悬浮球（点击查看源码位置）">
+          <img src="../assets/floating_ball_icon_circle.png" alt="悬浮球图标" />
+        </div>
+        <nav class="bottom-dock" id="bottomDock">
+          <button class="dock-tab active" data-tab="tab_home" onclick="switchScreen('tab_home')"><span class="ico">✨</span>常用</button>
+          <button class="dock-tab" data-tab="tab_beauty" onclick="switchScreen('tab_beauty')"><span class="ico">🎨</span>美化</button>
+          <button class="dock-tab" data-tab="tab_video" onclick="switchScreen('tab_video')"><span class="ico">🎬</span>视频</button>
+          <button class="dock-tab" data-tab="tab_social" onclick="switchScreen('tab_social')"><span class="ico">💬</span>社交</button>
+          <button class="dock-tab" data-tab="tab_system" onclick="switchScreen('tab_system')"><span class="ico">⚙️</span>系统</button>
+        </nav>
+      </div>
+    </div>
+  </main>
+
+  <!-- Right: Code Location + Text Editor + Bug Pin List -->
+  <aside class="inspector">
+    <div class="insp-scroll">
+      <div class="insp-card" id="selectedInfoCard">
+        <div class="insp-h">🔎 当前选中元素 & 源码精准定位</div>
+        <div id="selectedEmpty" style="font-size:12.5px;color:#94a3b8;line-height:1.5;">
+          在中间 iPhone 画面里<strong>点击任意文字、按钮或卡片</strong>，这里立刻显示它对应的插件源码位置、支持直接改字或打 Bug 编号。
+        </div>
+        <div id="selectedDetail" style="display:none;">
+          <div style="font-size:14px;font-weight:700;" id="elName"></div>
+          <div class="code-loc" id="elSource"></div>
+
+          <div id="editArea" style="margin-top:10px;">
+            <label class="f-lbl">主标题文字（改完立刻在手机画面预览）</label>
+            <input class="f-in" id="inputTitle" placeholder="修改主标题…" />
+            <label class="f-lbl">副标题 / 说明文字（可选）</label>
+            <input class="f-in" id="inputSub" placeholder="修改副标题…" />
+            <button class="btn" style="margin-top:8px;width:100%;border-color:rgba(16,185,129,0.45);color:#6ee7b7;" onclick="saveTextEdit()">保存此项文字修改</button>
+          </div>
+
+          <div id="pinArea" style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
+            <label class="f-lbl">📍 给这个位置添加 Bug / 修改要求</label>
+            <textarea class="f-in" id="inputNote" placeholder="例如：这里宽度超出了屏幕 / 换成库洛米风格 / 点击后要跳到某某页…"></textarea>
+            <button class="btn" style="margin-top:8px;width:100%;background:rgba(37,99,235,0.25);border-color:rgba(59,130,246,0.5);color:#93c5fd;" onclick="addPinNote()">打上编号标记</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="insp-card">
+        <div class="insp-h">📝 已记录的改字与 Bug 标记（<span id="changeCount">0</span> 项）</div>
+        <div id="changesList" style="font-size:12px;color:#94a3b8;">还没有修改或标注。</div>
+      </div>
+    </div>
+
+    <div class="insp-footer">
+      <button class="btn btn-primary" style="width:100%;padding:10px;" onclick="copyPromptForGPT()">📋 一键复制完整修改指令（带精确代码路径）</button>
+      <div style="font-size:11px;color:#64748b;text-align:center;">所有标注自动缓存在浏览器本地，关闭网页不会丢失</div>
+    </div>
+  </aside>
+</div>
+
+<script>
+const STORAGE_KEY = "qdn_ui_studio_state_v1";
+let currentMode = "inspect";
+let currentScreen = "tab_home";
+let selectedId = null;
+
+// Element registry: id -> { screen, label, title, sub, source }
+const ELEMENTS = {
+  // === 1. 常用（首页，按图3重构） ===
+  "home_header": { screen: "tab_home", label: "顶部标题与版本徽章", title: "全都能", sub: "v1.0.3", source: "Sources/DAISettingsController.m -> DAIHubRootViewController (headerView)" },
+  "home_top_icons": { screen: "tab_home", label: "右上角快捷图标组", title: "快捷 / TG / 主题 / 关闭", sub: "", source: "Sources/DAISettingsController.m -> DAIHubRootViewController (topActionButtons)" },
+  "home_search": { screen: "tab_home", label: "顶部全局搜索栏", title: "搜索全部功能（美化 / 无水印 / 防撤回 / 快捷键…）", sub: "", source: "Sources/DAISettingsController.m -> DAIHubRootViewController.searchBar" },
+  "home_hero": { screen: "tab_home", label: "首页快捷场景总控卡", title: "快捷场景自动化（类苹果快捷指令）", sub: "点下方 4 个格子一键启停常用功能或组合包 · 点右侧编辑自定义", source: "Sources/DAISettingsController.m -> DAIQuickSceneHeroCard" },
+  "home_sc_1": { screen: "tab_home", label: "快捷槽位 ①（原图3标②）", title: "抖音主题皮肤", sub: "库洛米 / 三丽鸥 · 一键换肤", source: "Sources/DAISettingsController.m -> DAIShortcutSlot[0] (可自定义绑定任意功能或场景包)" },
+  "home_sc_2": { screen: "tab_home", label: "快捷槽位 ②（原图3标③）", title: "自定义壁纸", sub: "主页/消息 原图与动态视频壁纸", source: "Sources/DAISettingsController.m -> DAIShortcutSlot[1] (可自定义绑定任意功能或场景包)" },
+  "home_sc_3": { screen: "tab_home", label: "快捷槽位 ③（原图3标④）", title: "刷剧纯净包", sub: "已开启 · 去广告+自动连播+防误触", source: "Sources/DAISettingsController.m -> DAIShortcutSlot[2] (组合场景包示例)" },
+  "home_sc_4": { screen: "tab_home", label: "快捷槽位 ④（原图3标⑤）", title: "无水印搬运包", sub: "长按直存+评论图+去@复制", source: "Sources/DAISettingsController.m -> DAIShortcutSlot[3] (组合场景包示例)" },
+  "home_pill_1": { screen: "tab_home", label: "快捷胶囊 ⑧", title: "↓ 无水印保存", sub: "", source: "Sources/DAISettingsController.m -> DAIQuickPillBar[0] -> DAIMediaSaver.presentForCurrentVideo" },
+  "home_pill_2": { screen: "tab_home", label: "快捷胶囊 ⑦", title: "✦ AI 视频助手", sub: "", source: "Sources/DAISettingsController.m -> DAIQuickPillBar[1] -> DAIAIHubSettingsViewController" },
+  "home_pill_3": { screen: "tab_home", label: "快捷胶囊 ⑥", title: "⚡ 编辑快捷包", sub: "", source: "Sources/DAISettingsController.m -> DAIQuickPillBar[2] -> DAIShortcutPackEditorVC" },
+  "home_active_list": { screen: "tab_home", label: "已开启的功能（原图3标⑨）", title: "已开启的功能", sub: "自动连播 · 去广告 · 评论图保存 · 一键存为快捷包", source: "Sources/DAISettingsController.m -> DAIActiveFeaturesSummaryRow" },
+  "home_save_as_pack": { screen: "tab_home", label: "当前开启项一键存为快捷包", title: "将当前已开功能存为快捷包", sub: "像苹果快捷指令一样，下次点一下恢复整套开关", source: "Sources/DAISettingsController.m -> DAIShortcutPackManager.saveCurrentAsPack" },
+  "home_reset_all": { screen: "tab_home", label: "一键去除所有UI与设置（需求3）", title: "一键去除所有插件 UI 与设置", sub: "关闭全部开关、隐藏悬浮球与注入按钮，恢复纯净原生抖音", source: "Sources/DAIConfig.m -> resetAllUIAndPreferencesToPureDouyin" },
+
+  // === 2. 美化（独立抖音 UI 美化页） ===
+  "beauty_skin_kuromi": { screen: "tab_beauty", label: "库洛米主题包卡片", title: "库洛米 · 暗黑粉紫", sub: "底栏卡通图标 + 主页/消息粉紫壁纸", source: "Sources/DAIServerClient.m -> DAIDouyinSkinStore (云端/本地美化包)" },
+  "beauty_skin_cinna": { screen: "tab_beauty", label: "玉桂狗主题包卡片", title: "玉桂狗 · 奶油云朵蓝", sub: "底栏软萌图标 + 浅蓝渐变气泡", source: "Sources/DAIServerClient.m -> DAIDouyinSkinStore (云端/本地美化包)" },
+  "beauty_skin_melody": { screen: "tab_beauty", label: "美乐蒂主题包卡片", title: "美乐蒂 · 樱花粉糖", sub: "少女粉底栏图标 + 爱心点赞动效", source: "Sources/DAIServerClient.m -> DAIDouyinSkinStore (云端/本地美化包)" },
+  "beauty_skin_obsidian": { screen: "tab_beauty", label: "极简磨砂主题卡片", title: "极简深空黑", sub: "恢复原生图标 + 干净深色磨砂底栏", source: "Sources/DAIServerClient.m -> DAIDouyinSkinStore (默认主题)" },
+  "beauty_import_zip": { screen: "tab_beauty", label: "导入本地美化包(.zip)", title: "导入本地抖音美化包 / 壁纸", sub: "支持直接选本地 .zip 图标主题包或相册图片/视频设为抖音背景", source: "Sources/DAIGlassTheme.m -> importLocalDouyinThemePackage" },
+  "beauty_bottom_hide": { screen: "tab_beauty", label: "底栏按钮隐藏", title: "抖音底部导航栏净化", sub: "独立隐藏商城 / 同城 / 朋友 / +拍摄 / 消息 / 红点", source: "Sources/DAIGlassTheme.m -> DAIBottomBarCleanerSettingsVC" },
+  "beauty_topbar_hide": { screen: "tab_beauty", label: "顶栏频道净化", title: "抖音顶部频道隐藏", sub: "隐藏团购 / 经验 / 商城 / 直播等顶部标签，永久保护推荐", source: "Sources/DAITopBarCleaner.m -> DAITopBarCleanerSettingsVC" },
+  "beauty_comment_alpha": { screen: "tab_beauty", label: "液态玻璃内置风格预设（开源热门）", title: "抖音液态玻璃材质预设（4 套热门内置）", sub: "露珠清透 · SleepyLiquid 睡眠液态 · 曜影电影 · 棱镜透镜 + 评论透明", source: "Sources/DAIGlassTheme.m -> DAIGlassSettingsVC (参考 LiquidGlassKit / Douyin-Sleepy-Glass / DYYY)" },
+
+  // === 3. 视频（合并原播放+媒体下载+直播独立开关） ===
+  "video_saver_entry": { screen: "tab_video", label: "无水印下载引擎设置", title: "无水印下载（双引擎：本机 + 服务器兜底）", sub: "视频多画质 / 图集多选 / LivePhoto / 头像（无资源按钮自动隐藏）", source: "Sources/DAIMediaSaver.m -> DAIMediaSaverCardView" },
+  "video_native_save": { screen: "tab_video", label: "原生保存拦截无水印", title: "抖音原生「保存本地」自动转无水印", sub: "点抖音自带下载按钮直接无水印存相册", source: "Sources/DAIMediaSaver.m -> installNativeSaveHooks" },
+  "video_comment_img": { screen: "tab_video", label: "评论区图片表情包保存", title: "评论区图片 / 表情包长按无水印保存", sub: "支持静态原图与 GIF/WebP 动图表情包", source: "Sources/DAIExtraEnhance.m -> DAICommentMediaLPHandler" },
+  "video_playback_core": { screen: "tab_video", label: "播放增强主入口", title: "播放增强（连播 / 倍速 / 画质 / 去广告）", sub: "默认倍速 · 长按自定义倍速(最高4x) · 评论暂停 · 过滤广告", source: "Sources/DAIPlaybackEnhance.m -> DAIPlaybackSettingsViewController" },
+  "video_live_shop": { screen: "tab_video", label: "直播独立开关：购物车", title: "直播间：屏蔽小黄车 / 购物车卡片", sub: "单独开关，绝不影响直播间公屏聊天文字", source: "Sources/DAILiveEnhance.m -> liveHideShopCard" },
+  "video_live_lucky": { screen: "tab_video", label: "直播独立开关：福袋", title: "直播间：屏蔽福袋 / 红包 / 抽奖挂件", sub: "单独开关，保留直播公屏文字", source: "Sources/DAILiveEnhance.m -> liveHideLuckyBox" },
+  "video_live_rank": { screen: "tab_video", label: "直播独立开关：榜单横幅", title: "直播间：屏蔽小时榜 / 活动浮窗", sub: "单独开关，保留直播公屏文字", source: "Sources/DAILiveEnhance.m -> liveHideRankBanner" },
+  "video_live_quality": { screen: "tab_video", label: "直播独立开关：自动原画", title: "直播间：自动切换最高画质（原画/蓝光）", sub: "进直播间自动拉满清晰度（已彻底移除去文字清屏）", source: "Sources/DAILiveEnhance.m -> liveHighestQualityEnabled" },
+  "video_miniad": { screen: "tab_video", label: "小程序激励广告连续秒过", title: "秒过小程序激励视频广告", sub: "已修复只能跳 1 次的 Bug，支持连续秒过", source: "Sources/DAIMiniAppAdSkip.m -> DAIMiniAppAdSkipSettingsVC" },
+
+  // === 4. 社交 ===
+  "social_recall": { screen: "tab_social", label: "消息防撤回 SQLite", title: "消息防撤回与 SQLite 档案馆", sub: "纯本地存储最多 2000 条 · 顶部关键词检索", source: "Sources/DAIRecallGuard.m + Sources/DAIRecallStore.m" },
+  "social_privacy": { screen: "tab_social", label: "私信隐私与评论去@", title: "私信防已读 / 藏输入 / 评论去@", sub: "拦截已读回执与正在输入提示", source: "Sources/DAIExtraEnhance.m -> DAIPrivacyCommentSettingsVC" },
+  "social_joker": { screen: "tab_social", label: "伪装主页与链接导入", title: "伪装主页（粘贴链接一键克隆）", sub: "支持直接粘贴抖音主页链接克隆 · 可开关右上角按钮", source: "Sources/DAIJokerProfile.m -> promptShareLinkCloneFromViewController:" },
+  "social_stats": { screen: "tab_social", label: "自定义获赞与粉丝", title: "自定义本人获赞 / 粉丝数", sub: "仅改本机显示，不影响真实账号", source: "Sources/DAIGlassTheme.m -> DAICustomProfileStatsVC" },
+  "social_gift": { screen: "tab_social", label: "本地刷礼", title: "直播本地刷礼（零扣真钻）", sub: "本机特效与虚拟余额模拟", source: "Sources/DAILiveLocalGift.m -> DAILiveGiftSettingsVC" },
+  "social_spark": { screen: "tab_social", label: "自动续火花与关注清理", title: "自动续火花 / 批量关注清理 / 防误触", sub: "互关定时续火 · 安全批量取关停更号", source: "Sources/DAIAutoSpark.m + Sources/DAIFollowCleaner.m + Sources/DAIConfirmGuard.m" },
+
+  // === 5. 系统 ===
+  "sys_ai": { screen: "tab_system", label: "AI 视频助手", title: "AI 视频助手（Keychain 加密）", sub: "Gemini / GPT / DeepSeek 多模型总结", source: "Sources/DAISettingsController.m -> DAIAIHubSettingsViewController" },
+  "sys_local_dir": { screen: "tab_system", label: "专属沙盒文件夹管理（需求9）", title: "本地配置与日志管理目录", sub: "统一保存在抖音沙盒 Documents/QuanDouNeng/（含配置备份 JSON 与运行日志）", source: "Sources/DAIConfig.m + Sources/DAIDiagnosticLog.m -> dedicatedStorageDirectory" },
+  "sys_backup": { screen: "tab_system", label: "配置导入与导出（留UI内）", title: "配置 JSON 导入 / 导出备份", sub: "一键导出到沙盒目录/剪贴板，换机不丢设置", source: "Sources/DAISettingsController.m -> DAIConfigBackupViewController" },
+  "sys_server": { screen: "tab_system", label: "作者公告与更新检测", title: "作者最新公告与检查更新", sub: "对接 Muse 国内服务器（更新校验 + 公告弹窗）", source: "Sources/DAIServerClient.m" },
+  "sys_logs": { screen: "tab_system", label: "运行日志与 41.6 命中探测", title: "运行日志与 41.6.0 命中探测", sub: "一键复制排查日志，同时保存在专属沙盒日志文件夹", source: "Sources/DAIDiagnosticLog.m -> DAICopyableRunLogViewController" },
+  "sys_about": { screen: "tab_system", label: "TG 频道与关于", title: "官方 TG 频道 / 更新日志 / 关于", sub: "作者 @TOPgghY · 留言更新请进 TG 频道", source: "Sources/DAISettingsController.m -> DAIAboutViewController" },
+
+  // === 弹窗与专项页面 ===
+  "floating_ball_icon": { screen: "tab_home", label: "自定义圆形悬浮球图标（需求3）", title: "用户上传圆形头像悬浮球", sub: "已裁切为 180×180 透明圆图 assets/floating_ball_icon_circle.png，直接内置到 dylib", source: "Sources/DAIFloatingBall.m -> DAIFloatingBallButton (内置 assets/floating_ball_icon_circle.b64.txt)" },
+  "ov_lp_card": { screen: "ov_longpress", label: "长按视频快捷卡片（修图1宽屏溢出）", title: "自适应宽度长按快捷卡片", sub: "根据 tableHeaderView 实际宽度动态排版，左右留齐 16pt 边距不再截断", source: "Sources/DAILongPressInjector.m -> DAILongPressCardHeaderView.layoutSubviews" },
+  "ov_saver_card": { screen: "ov_saver", label: "视频无感无水印下载提示（需求2）", title: "点击即自动下载（无感双保险）", sub: "优先本机直链，失败静默切 Muse 服务器 /api/parse，无需用户多点一步", source: "Sources/DAIMediaSaver.m -> downloadCurrentVideoSeamlessly" },
+  "ov_album_card": { screen: "ov_album_picker", label: "图集左右滑动多选保存弹窗（需求2）", title: "图集预览与多选保存", sub: "左右滑动翻页 · 单选/多选勾选 · 支持保存当前图 / 保存已选 / 保存全部", source: "Sources/DAIMediaSaver.m -> DAIAlbumPreviewPickerViewController" },
+  "ov_notice_card": { screen: "ov_notice", label: "启动须知弹窗（95% 深色不透明）", title: "使用须知 / 关注 @TOPgghY 解锁", sub: "95% 深炭不透明底板，彻底解决图4叠字看不清", source: "Sources/DAINoticeView.m + Sources/DAIAuthorGate.m" },
+  "ov_pack_editor": { screen: "ov_shortcut_editor", label: "快捷场景包编辑器", title: "自定义快捷指令包（类似苹果自动化）", sub: "选择单个功能或勾选多个功能打包成首页 2x2 格子，也支持一键导入当前已开功能", source: "Sources/DAISettingsController.m -> DAIShortcutPackEditorVC (待 GPT 实现)" }
+};
+
+let albumIdx = 0;
+const ALBUM_SLIDES = [
+  { label: "图 1 · 封面原图", bg: "linear-gradient(135deg,#312e81,#ec4899)" },
+  { label: "图 2 · 高清实况 LivePhoto", bg: "linear-gradient(135deg,#0f766e,#38bdf8)" },
+  { label: "图 3 · 细节特写", bg: "linear-gradient(135deg,#7c2d12,#f59e0b)" },
+  { label: "图 4 · 氛围感夜景", bg: "linear-gradient(135deg,#1e1b4b,#6366f1)" },
+  { label: "图 5 · 穿搭全身", bg: "linear-gradient(135deg,#831843,#f472b6)" },
+  { label: "图 6 · 结尾彩蛋", bg: "linear-gradient(135deg,#14532d,#10b981)" }
+];
+let albumPicked = new Set([0, 1]);
+function albumMove(delta) {
+  albumIdx = (albumIdx + delta + ALBUM_SLIDES.length) % ALBUM_SLIDES.length;
+  renderScreen();
+}
+function albumJump(i) {
+  albumIdx = i;
+  renderScreen();
+}
+function albumTogglePick(e) {
+  e.stopPropagation();
+  if (albumPicked.has(albumIdx)) albumPicked.delete(albumIdx);
+  else albumPicked.add(albumIdx);
+  renderScreen();
+}
+
+let state = loadState();
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return { edits: {}, pins: [] };
+}
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+function getTitle(id) {
+  return (state.edits[id] && state.edits[id].title !== undefined) ? state.edits[id].title : ELEMENTS[id].title;
+}
+function getSub(id) {
+  return (state.edits[id] && state.edits[id].sub !== undefined) ? state.edits[id].sub : ELEMENTS[id].sub;
+}
+function esc(s) {
+  return String(s || "").replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+function pinBadgeHTML(id) {
+  const idx = state.pins.findIndex(p => p.id === id);
+  return idx >= 0 ? `<span class="pin-dot">${idx + 1}</span>` : "";
+}
+function attr(id) {
+  const editedCls = state.edits[id] ? " edited-mark" : "";
+  const selCls = selectedId === id ? " selected-el" : "";
+  return `data-ui-id="${id}" class="${editedCls}${selCls}"`;
+}
+function rowHTML(id, ico, rightHTML) {
+  const editedCls = state.edits[id] ? " edited-mark" : "";
+  const selCls = selectedId === id ? " selected-el" : "";
+  return `
+    <div class="list-row${editedCls}${selCls}" data-ui-id="${id}">
+      ${pinBadgeHTML(id)}
+      <div class="row-left">
+        <div class="row-ico">${ico}</div>
+        <div style="min-width:0;flex:1;">
+          <div class="row-t">${esc(getTitle(id))}</div>
+          <div class="row-s">${esc(getSub(id))}</div>
+        </div>
+      </div>
+      ${rightHTML || '<span class="row-val muted">›</span>'}
+    </div>`;
+}
+
+function renderScreen() {
+  const body = document.getElementById("screenBody");
+  const dock = document.getElementById("bottomDock");
+  const isTab = currentScreen.startsWith("tab_");
+  dock.style.display = isTab ? "grid" : "none";
+  document.querySelectorAll(".dock-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === currentScreen));
+  document.querySelectorAll(".screen-btn").forEach(b => b.classList.toggle("active", b.dataset.screen === currentScreen));
+
+  if (currentScreen === "tab_home") {
+    body.innerHTML = `
+      <div class="hub-header">
+        <div class="hub-title-row${state.edits.home_header?' edited-mark':''}${selectedId==='home_header'?' selected-el':''}" data-ui-id="home_header">
+          ${pinBadgeHTML("home_header")}
+          <span class="hub-title">${esc(getTitle("home_header"))}</span>
+          <span class="hub-ver">${esc(getSub("home_header"))}</span>
+        </div>
+        <div class="hub-circles${state.edits.home_top_icons?' edited-mark':''}${selectedId==='home_top_icons'?' selected-el':''}" data-ui-id="home_top_icons">
+          ${pinBadgeHTML("home_top_icons")}
+          <div class="circle-btn">⊞</div>
+          <div class="circle-btn">💬</div>
+          <div class="circle-btn">✕</div>
+        </div>
+      </div>
+
+      <div class="search-pill${state.edits.home_search?' edited-mark':''}${selectedId==='home_search'?' selected-el':''}" data-ui-id="home_search">
+        ${pinBadgeHTML("home_search")}
+        <span>🔍</span><span>${esc(getTitle("home_search"))}</span>
+      </div>
+
+      <div class="hero-card${state.edits.home_hero?' edited-mark':''}${selectedId==='home_hero'?' selected-el':''}" data-ui-id="home_hero">
+        ${pinBadgeHTML("home_hero")}
+        <div class="row-between">
+          <div>
+            <div style="font-size:15px;font-weight:700;">⚡ ${esc(getTitle("home_hero"))}</div>
+            <div style="font-size:11.5px;color:#94a3b8;margin-top:3px;">${esc(getSub("home_hero"))}</div>
+          </div>
+          <div class="ios-switch on"></div>
+        </div>
+        <div class="chip-row">
+          <span class="chip active">⚡ 刷剧模式</span>
+          <span class="chip">📥 搬运下载</span>
+          <span class="chip">🥷 隐身隐私</span>
+          <span class="chip">+ 新建包</span>
+        </div>
+      </div>
+
+      <div class="grid-2x2">
+        <div class="shortcut-card${state.edits.home_sc_1?' edited-mark':''}${selectedId==='home_sc_1'?' selected-el':''}" data-ui-id="home_sc_1">
+          ${pinBadgeHTML("home_sc_1")}
+          <div class="sc-top"><span>🎀</span><span class="sc-dot"></span></div>
+          <div><div class="sc-title">${esc(getTitle("home_sc_1"))}</div><div class="sc-sub">${esc(getSub("home_sc_1"))}</div></div>
+        </div>
+        <div class="shortcut-card${state.edits.home_sc_2?' edited-mark':''}${selectedId==='home_sc_2'?' selected-el':''}" data-ui-id="home_sc_2">
+          ${pinBadgeHTML("home_sc_2")}
+          <div class="sc-top"><span>🖼</span><span class="sc-dot"></span></div>
+          <div><div class="sc-title">${esc(getTitle("home_sc_2"))}</div><div class="sc-sub">${esc(getSub("home_sc_2"))}</div></div>
+        </div>
+        <div class="shortcut-card active-card${state.edits.home_sc_3?' edited-mark':''}${selectedId==='home_sc_3'?' selected-el':''}" data-ui-id="home_sc_3">
+          ${pinBadgeHTML("home_sc_3")}
+          <div class="sc-top"><span>🛡</span><span class="sc-dot"></span></div>
+          <div><div class="sc-title">${esc(getTitle("home_sc_3"))}</div><div class="sc-sub">${esc(getSub("home_sc_3"))}</div></div>
+        </div>
+        <div class="shortcut-card${state.edits.home_sc_4?' edited-mark':''}${selectedId==='home_sc_4'?' selected-el':''}" data-ui-id="home_sc_4">
+          ${pinBadgeHTML("home_sc_4")}
+          <div class="sc-top"><span>📥</span><span class="sc-dot"></span></div>
+          <div><div class="sc-title">${esc(getTitle("home_sc_4"))}</div><div class="sc-sub">${esc(getSub("home_sc_4"))}</div></div>
+        </div>
+      </div>
+
+      <div class="pill-actions">
+        <div class="pill-btn${state.edits.home_pill_1?' edited-mark':''}${selectedId==='home_pill_1'?' selected-el':''}" data-ui-id="home_pill_1">${pinBadgeHTML("home_pill_1")}${esc(getTitle("home_pill_1"))}</div>
+        <div class="pill-btn${state.edits.home_pill_2?' edited-mark':''}${selectedId==='home_pill_2'?' selected-el':''}" data-ui-id="home_pill_2">${pinBadgeHTML("home_pill_2")}${esc(getTitle("home_pill_2"))}</div>
+        <div class="pill-btn${state.edits.home_pill_3?' edited-mark':''}${selectedId==='home_pill_3'?' selected-el':''}" data-ui-id="home_pill_3">${pinBadgeHTML("home_pill_3")}${esc(getTitle("home_pill_3"))}</div>
+      </div>
+
+      <div class="section-lbl">状态管理与快捷维护</div>
+      <div class="list-group">
+        ${rowHTML("home_active_list", "✓", '<span class="row-val">8 项 ›</span>')}
+        ${rowHTML("home_save_as_pack", "📦", '<span class="row-val muted">新建 ›</span>')}
+        ${rowHTML("home_reset_all", "↺", '<span class="row-val danger">一键纯净</span>')}
+      </div>
+    `;
+  } else if (currentScreen === "tab_beauty") {
+    body.innerHTML = `
+      <div class="hub-header"><div class="hub-title">抖音 UI 美化</div><span class="hub-ver">独立分栏</span></div>
+      <div class="section-lbl">抖音主题皮肤包（云端下载 / 本地导入，插件自身保持默认深色）</div>
+      <div class="skin-grid">
+        <div class="skin-card skin-kuromi${state.edits.beauty_skin_kuromi?' edited-mark':''}${selectedId==='beauty_skin_kuromi'?' selected-el':''}" data-ui-id="beauty_skin_kuromi">
+          ${pinBadgeHTML("beauty_skin_kuromi")}
+          <span class="skin-tag">🎀 少女热门</span>
+          <div><div class="sc-title">${esc(getTitle("beauty_skin_kuromi"))}</div><div class="sc-sub" style="color:#f5d0fe;">${esc(getSub("beauty_skin_kuromi"))}</div></div>
+        </div>
+        <div class="skin-card skin-cinna${state.edits.beauty_skin_cinna?' edited-mark':''}${selectedId==='beauty_skin_cinna'?' selected-el':''}" data-ui-id="beauty_skin_cinna">
+          ${pinBadgeHTML("beauty_skin_cinna")}
+          <span class="skin-tag">☁️ 软萌可爱</span>
+          <div><div class="sc-title">${esc(getTitle("beauty_skin_cinna"))}</div><div class="sc-sub" style="color:#0c4a6e;">${esc(getSub("beauty_skin_cinna"))}</div></div>
+        </div>
+        <div class="skin-card skin-melody${state.edits.beauty_skin_melody?' edited-mark':''}${selectedId==='beauty_skin_melody'?' selected-el':''}" data-ui-id="beauty_skin_melody">
+          ${pinBadgeHTML("beauty_skin_melody")}
+          <span class="skin-tag">🌸 甜美风</span>
+          <div><div class="sc-title">${esc(getTitle("beauty_skin_melody"))}</div><div class="sc-sub" style="color:#500724;">${esc(getSub("beauty_skin_melody"))}</div></div>
+        </div>
+        <div class="skin-card skin-obsidian${state.edits.beauty_skin_obsidian?' edited-mark':''}${selectedId==='beauty_skin_obsidian'?' selected-el':''}" data-ui-id="beauty_skin_obsidian">
+          ${pinBadgeHTML("beauty_skin_obsidian")}
+          <span class="skin-tag">默认内置</span>
+          <div><div class="sc-title">${esc(getTitle("beauty_skin_obsidian"))}</div><div class="sc-sub" style="color:#cbd5e1;">${esc(getSub("beauty_skin_obsidian"))}</div></div>
+        </div>
+      </div>
+      <div class="section-lbl">抖音导航栏与页面美化</div>
+      <div class="list-group">
+        ${rowHTML("beauty_import_zip", "📁", '<span class="row-val">导入 ›</span>')}
+        ${rowHTML("beauty_bottom_hide", "▭", '<span class="row-val muted">自定义 ›</span>')}
+        ${rowHTML("beauty_topbar_hide", "▬", '<span class="row-val muted">自定义 ›</span>')}
+        ${rowHTML("beauty_comment_alpha", "💧", '<span class="row-val muted">调节 ›</span>')}
+      </div>
+    `;
+  } else if (currentScreen === "tab_video") {
+    body.innerHTML = `
+      <div class="hub-header"><div class="hub-title">视频</div><span class="hub-ver">播放 + 下载 + 直播</span></div>
+      <div class="section-lbl">无水印下载与媒体解析</div>
+      <div class="list-group">
+        ${rowHTML("video_saver_entry", "⬇️", '<span class="row-val">双引擎 ›</span>')}
+        ${rowHTML("video_native_save", "📥", '<div class="ios-switch amber on"></div>')}
+        ${rowHTML("video_comment_img", "🖼", '<div class="ios-switch amber on"></div>')}
+      </div>
+      <div class="section-lbl">播放体验与推荐流</div>
+      <div class="list-group">
+        ${rowHTML("video_playback_core", "⚡", '<span class="row-val muted">配置 ›</span>')}
+        ${rowHTML("video_miniad", "⏭", '<div class="ios-switch amber on"></div>')}
+      </div>
+      <div class="section-lbl">直播间挂件独立开关（保留公屏聊天文字，绝不去字）</div>
+      <div class="list-group">
+        ${rowHTML("video_live_shop", "🛒", '<div class="ios-switch amber on"></div>')}
+        ${rowHTML("video_live_lucky", "🎁", '<div class="ios-switch amber"></div>')}
+        ${rowHTML("video_live_rank", "🏆", '<div class="ios-switch amber"></div>')}
+        ${rowHTML("video_live_quality", "🎞", '<div class="ios-switch amber on"></div>')}
+      </div>
+    `;
+  } else if (currentScreen === "tab_social") {
+    body.innerHTML = `
+      <div class="hub-header"><div class="hub-title">社交</div><span class="hub-ver">私信与主页</span></div>
+      <div class="list-group">
+        ${rowHTML("social_recall", "🛡", '<span class="row-val">SQLite ›</span>')}
+        ${rowHTML("social_privacy", "🙈", '<span class="row-val muted">设置 ›</span>')}
+        ${rowHTML("social_joker", "🎭", '<span class="row-val">链接导入 ›</span>')}
+        ${rowHTML("social_stats", "📊", '<span class="row-val muted">自定义 ›</span>')}
+        ${rowHTML("social_gift", "🎁", '<span class="row-val muted">本地模拟 ›</span>')}
+        ${rowHTML("social_spark", "🔥", '<span class="row-val muted">管理 ›</span>')}
+      </div>
+    `;
+  } else if (currentScreen === "tab_system") {
+    body.innerHTML = `
+      <div class="hub-header"><div class="hub-title">系统</div><span class="hub-ver">沙盒目录与云端</span></div>
+      <div class="list-group">
+        ${rowHTML("sys_ai", "✨", '<span class="row-val muted">Keychain ›</span>')}
+        ${rowHTML("sys_local_dir", "🗂", '<span class="row-val">专属目录 ›</span>')}
+        ${rowHTML("sys_backup", "💾", '<span class="row-val muted">导入/导出 ›</span>')}
+        ${rowHTML("sys_server", "📢", '<span class="row-val">Muse云端 ›</span>')}
+        ${rowHTML("sys_logs", "📋", '<span class="row-val">可复制 ›</span>')}
+        ${rowHTML("sys_about", "ℹ️", '<span class="row-val muted">v1.0.3 ›</span>')}
+      </div>
+    `;
+  } else if (currentScreen === "ov_longpress") {
+    body.innerHTML = `
+      <div class="fake-video-bg">
+        <div style="text-align:center;color:rgba(255,255,255,0.45);font-size:12px;margin-bottom:16px;">▲ 上方为正在播放的视频画面 ▲</div>
+        <div class="lp-sheet${state.edits.ov_lp_card?' edited-mark':''}${selectedId==='ov_lp_card'?' selected-el':''}" data-ui-id="ov_lp_card">
+          ${pinBadgeHTML("ov_lp_card")}
+          <div class="lp-handle"></div>
+          <div style="font-size:12px;color:#fde68a;margin:0 4px 8px;font-weight:700;">${esc(getTitle("ov_lp_card"))}</div>
+          <div style="font-size:11px;color:#94a3b8;margin:0 4px 10px;">${esc(getSub("ov_lp_card"))}</div>
+          <div class="list-group" style="margin-bottom:8px;">
+            <div class="list-row"><div class="row-left"><div class="row-ico">📊</div><div><div class="row-t">作品数据</div></div></div><span class="row-val muted">播放/属地</span></div>
+            <div class="list-row"><div class="row-left"><div class="row-ico">⬇️</div><div><div class="row-t">无水印保存</div></div></div><span class="row-val">视频/图集/实况</span></div>
+            <div class="list-row"><div class="row-left"><div class="row-ico">🎵</div><div><div class="row-t">一键识曲</div></div></div><span class="row-val muted">Shazam</span></div>
+            <div class="list-row"><div class="row-left"><div class="row-ico">✨</div><div><div class="row-t">AI 分析</div></div></div><span class="row-val muted">笔记总结</span></div>
+            <div class="list-row"><div class="row-left"><div class="row-ico">⚙️</div><div><div class="row-t">打开助手</div></div></div><span class="row-val muted">v1.0.3</span></div>
+          </div>
+          <div style="font-size:11px;color:#64748b;text-align:center;">↓ 下方紧接抖音原生「推荐 / 转发到日常 / 合拍」 ↓</div>
+        </div>
+      </div>
+    `;
+  } else if (currentScreen === "ov_saver") {
+    body.innerHTML = `
+      <div class="fake-video-bg" style="justify-content:center;">
+        <div class="modal-card${state.edits.ov_saver_card?' edited-mark':''}${selectedId==='ov_saver_card'?' selected-el':''}" data-ui-id="ov_saver_card">
+          ${pinBadgeHTML("ov_saver_card")}
+          <div style="font-size:12px;color:#fde68a;font-weight:700;">⚡ ${esc(getTitle("ov_saver_card"))}</div>
+          <div style="font-size:16px;font-weight:800;margin-top:6px;">正在无水印保存视频 · 78%</div>
+          <div style="height:6px;background:rgba(255,255,255,0.12);border-radius:99px;margin:10px 0;overflow:hidden;">
+            <div style="width:78%;height:100%;background:linear-gradient(90deg,#f59e0b,#10b981);"></div>
+          </div>
+          <div style="font-size:12px;color:#cbd5e1;line-height:1.5;">
+            ${esc(getSub("ov_saver_card"))}<br/>
+            • 视频类：点“无水印保存”直接静默下载入相册，不弹窗打断；<br/>
+            • 图集类：自动弹出左侧「图集滑动多选弹窗」自由选图。
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (currentScreen === "ov_album_picker") {
+    const cur = ALBUM_SLIDES[albumIdx];
+    const isPicked = albumPicked.has(albumIdx);
+    const thumbsHTML = ALBUM_SLIDES.map((s, i) => `
+      <div class="album-thumb${i===albumIdx?' active':''}${albumPicked.has(i)?' picked':''}" style="background:${s.bg};" onclick="event.stopPropagation();albumJump(${i})">${i+1}</div>
+    `).join("");
+    body.innerHTML = `
+      <div class="fake-video-bg" style="justify-content:center;">
+        <div class="modal-card${state.edits.ov_album_card?' edited-mark':''}${selectedId==='ov_album_card'?' selected-el':''}" data-ui-id="ov_album_card">
+          ${pinBadgeHTML("ov_album_card")}
+          <div class="row-between">
+            <div style="font-size:14px;font-weight:800;">🖼 ${esc(getTitle("ov_album_card"))}</div>
+            <span class="hub-ver">${albumIdx + 1} / ${ALBUM_SLIDES.length}</span>
+          </div>
+          <div class="album-stage" style="background:${cur.bg};">
+            <div style="text-align:center;padding:12px;">
+              <div style="font-size:17px;font-weight:800;text-shadow:0 2px 10px rgba(0,0,0,0.4);">${cur.label}</div>
+              <div style="font-size:11.5px;color:rgba(255,255,255,0.85);margin-top:6px;">点左右箭头体验滑图 · 右上角勾选多选</div>
+            </div>
+            <button class="album-arrow left" onclick="event.stopPropagation();albumMove(-1)">‹</button>
+            <button class="album-arrow right" onclick="event.stopPropagation();albumMove(1)">›</button>
+            <button class="album-check${isPicked?' checked':''}" onclick="albumTogglePick(event)">${isPicked ? '✓ 已选中' : '+ 勾选此张'}</button>
+          </div>
+          <div class="album-thumbs">${thumbsHTML}</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button class="pill-btn" style="border-radius:11px;padding:10px 6px;" onclick="event.stopPropagation();showToast('已无水印保存第 ${albumIdx+1} 张')">保存当前 (第${albumIdx+1}张)</button>
+            <button class="pill-btn" style="border-radius:11px;padding:10px 6px;border-color:rgba(245,158,11,0.5);color:#fde68a;" onclick="event.stopPropagation();showToast('已保存选中的 ${albumPicked.size} 张图')">多选保存 (${albumPicked.size} 张)</button>
+          </div>
+          <button class="primary-btn" onclick="event.stopPropagation();showToast('已一键保存全部 ${ALBUM_SLIDES.length} 张无水印原图')">⬇️ 保存全部 (${ALBUM_SLIDES.length} 张原图 / 实况)</button>
+        </div>
+      </div>
+    `;
+  } else if (currentScreen === "ov_notice") {
+    body.innerHTML = `
+      <div class="fake-video-bg" style="justify-content:center;">
+        <div class="modal-card${state.edits.ov_notice_card?' edited-mark':''}${selectedId==='ov_notice_card'?' selected-el':''}" data-ui-id="ov_notice_card">
+          ${pinBadgeHTML("ov_notice_card")}
+          <div style="text-align:center;font-size:19px;font-weight:800;">${esc(getTitle("ov_notice_card"))}</div>
+          <div style="text-align:center;font-size:12px;color:#fde68a;margin-top:4px;">全都能抖音助手 · v1.0.3</div>
+          <div style="font-size:13px;color:#e2e8f0;line-height:1.6;margin-top:12px;">
+            ${esc(getSub("ov_notice_card"))}<br/><br/>
+            • 95% 深炭不透明底板，文字锐利清晰<br/>
+            • 关注作者 @TOPgghY 后自动检测永久解锁
+          </div>
+          <button class="primary-btn">前往 @TOPgghY 主页关注</button>
+          <div class="pill-btn" style="border-radius:12px;margin-top:8px;">我已关注 · 检测解锁</div>
+        </div>
+      </div>
+    `;
+  } else if (currentScreen === "ov_shortcut_editor") {
+    body.innerHTML = `
+      <div class="hub-header"><div class="hub-title">新建快捷场景包</div><span class="hub-ver">类苹果自动化</span></div>
+      <div class="modal-card${state.edits.ov_pack_editor?' edited-mark':''}${selectedId==='ov_pack_editor'?' selected-el':''}" data-ui-id="ov_pack_editor">
+        ${pinBadgeHTML("ov_pack_editor")}
+        <div style="font-size:15px;font-weight:700;">⚡ ${esc(getTitle("ov_pack_editor"))}</div>
+        <div style="font-size:12px;color:#94a3b8;margin:6px 0 12px;line-height:1.5;">${esc(getSub("ov_pack_editor"))}</div>
+        <div class="list-group">
+          <div class="list-row"><div class="row-t">场景名称</div><span class="row-val">刷剧摸鱼包</span></div>
+          <div class="list-row"><div class="row-t">绑定首页槽位</div><span class="row-val">槽位 ③</span></div>
+          <div class="list-row"><div class="row-t">包含开关：自动连播 + 去广告 + 屏蔽小黄车</div><span class="row-val">3 项 ✓</span></div>
+        </div>
+        <button class="primary-btn">📦 直接导入当前已开启的 8 项功能</button>
+      </div>
+    `;
+  }
+
+  bindElementClicks();
+}
+
+function bindElementClicks() {
+  document.querySelectorAll("[data-ui-id]").forEach(el => {
+    el.onclick = (e) => {
+      e.stopPropagation();
+      selectElement(el.dataset.uiId);
+    };
+  });
+}
+
+function selectElement(id) {
+  selectedId = id;
+  renderScreen();
+  const meta = ELEMENTS[id];
+  if (!meta) return;
+  document.getElementById("selectedEmpty").style.display = "none";
+  document.getElementById("selectedDetail").style.display = "block";
+  document.getElementById("elName").textContent = meta.label;
+  document.getElementById("elSource").textContent = "代码位置：" + meta.source;
+  document.getElementById("inputTitle").value = getTitle(id);
+  document.getElementById("inputSub").value = getSub(id);
+  document.getElementById("inputNote").value = "";
+  if (currentMode === "edit") document.getElementById("inputTitle").focus();
+  if (currentMode === "pin") document.getElementById("inputNote").focus();
+}
+
+function setMode(m) {
+  currentMode = m;
+  document.body.className = "mode-" + m;
+  document.querySelectorAll(".mode-btn").forEach(b => b.classList.toggle("active", b.dataset.mode === m));
+}
+
+function switchScreen(sc) {
+  currentScreen = sc;
+  renderScreen();
+}
+
+function saveTextEdit() {
+  if (!selectedId) return;
+  const t = document.getElementById("inputTitle").value.trim();
+  const s = document.getElementById("inputSub").value.trim();
+  state.edits[selectedId] = { title: t, sub: s };
+  saveState();
+  renderScreen();
+  renderChangesList();
+  showToast("已更新手机预览文案");
+}
+
+function addPinNote() {
+  if (!selectedId) return;
+  const note = document.getElementById("inputNote").value.trim();
+  if (!note) { showToast("请先输入要修改的内容"); return; }
+  const existing = state.pins.find(p => p.id === selectedId);
+  if (existing) existing.note = note;
+  else state.pins.push({ id: selectedId, note });
+  saveState();
+  document.getElementById("inputNote").value = "";
+  renderScreen();
+  renderChangesList();
+  showToast("已打上编号标记");
+}
+
+function deleteEdit(id) {
+  delete state.edits[id];
+  saveState();
+  renderScreen();
+  renderChangesList();
+}
+function deletePin(idx) {
+  state.pins.splice(idx, 1);
+  saveState();
+  renderScreen();
+  renderChangesList();
+}
+function clearAllChanges() {
+  if (!confirm("确定清空所有改字记录和编号标记吗？")) return;
+  state = { edits: {}, pins: [] };
+  saveState();
+  renderScreen();
+  renderChangesList();
+}
+
+function renderChangesList() {
+  const list = document.getElementById("changesList");
+  const editIds = Object.keys(state.edits);
+  const total = editIds.length + state.pins.length;
+  document.getElementById("changeCount").textContent = total;
+  if (total === 0) {
+    list.innerHTML = "还没有修改或标注。点左侧 iPhone 里的任意控件即可开始。";
+    return;
+  }
+  let html = "";
+  state.pins.forEach((p, i) => {
+    const m = ELEMENTS[p.id];
+    html += `
+      <div class="note-item">
+        <div class="note-head"><span>📍 标记 #${i+1} · ${esc(m.label)}</span><button class="note-del" onclick="deletePin(${i})">删除</button></div>
+        <div style="color:#dbeafe;margin-bottom:4px;">要求：${esc(p.note)}</div>
+        <div style="font-size:10.5px;color:#93c5fd;font-family:monospace;">${esc(m.source)}</div>
+      </div>`;
+  });
+  editIds.forEach(id => {
+    const m = ELEMENTS[id];
+    const ed = state.edits[id];
+    html += `
+      <div class="note-item text-edit">
+        <div class="note-head"><span>✏️ 改字 · ${esc(m.label)}</span><button class="note-del" onclick="deleteEdit('${id}')">撤销</button></div>
+        <div style="color:#d1fae5;">新标题：${esc(ed.title)}${ed.sub ? " ｜ 新副标题：" + esc(ed.sub) : ""}</div>
+        <div style="font-size:10.5px;color:#6ee7b7;font-family:monospace;">${esc(m.source)}</div>
+      </div>`;
+  });
+  list.innerHTML = html;
+}
+
+function buildExportPrompt() {
+  const lines = ["请按我在电脑 UI 预览工作台里确认的以下修改清单更新插件代码（工作区 main 分支）：", ""];
+  if (state.pins.length > 0) {
+    lines.push("【一、UI 编号修改要求】");
+    state.pins.forEach((p, i) => {
+      const m = ELEMENTS[p.id];
+      lines.push(`${i+1}. [${m.label}] 要求：${p.note}`);
+      lines.push(`   对应源码：${m.source}`);
+    });
+    lines.push("");
+  }
+  const editIds = Object.keys(state.edits);
+  if (editIds.length > 0) {
+    lines.push("【二、文案文字修改】");
+    editIds.forEach((id, i) => {
+      const m = ELEMENTS[id];
+      const ed = state.edits[id];
+      lines.push(`${i+1}. [${m.label}] 标题改为「${ed.title}」${ed.sub ? `，副标题改为「${ed.sub}」` : ""}`);
+      lines.push(`   对应源码：${m.source}`);
+    });
+  }
+  if (state.pins.length === 0 && editIds.length === 0) {
+    lines.push("（尚未添加具体标注，按当前新架构 5 分栏：常用/美化/视频/社交/系统 实现即可）");
+  }
+  return lines.join("\n");
+}
+
+function copyPromptForGPT() {
+  const txt = buildExportPrompt();
+  navigator.clipboard.writeText(txt).then(() => {
+    showToast("已复制带源码定位的修改清单！");
+  }).catch(() => {
+    prompt("复制下方修改清单：", txt);
+  });
+}
+
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(t._tm);
+  t._tm = setTimeout(() => t.classList.remove("show"), 1800);
+}
+
+renderScreen();
+renderChangesList();
+</script>
+</body>
+</html>

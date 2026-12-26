@@ -1,4 +1,4 @@
-name: Build 全都能抖音助手 v1.0.1
+name: Build 全都能抖音助手 v1.0.3
 
 on:
   workflow_dispatch:
@@ -30,30 +30,31 @@ jobs:
           fi
           ls -la "$THEOS_DIR/sdks"
 
-      - name: Build rootless deb and dylib
+      - name: Build arm64 injection dylib
         run: |
-          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          make all FINALPACKAGE=1
           VER="$(grep -E '^DAI_VERSION[[:space:]]*:=' Makefile | head -n 1 | awk -F':=' '{print $2}' | tr -d '[:space:]')"
-          VER="${VER:-1.0.0}"
+          VER="${VER:-1.0.3}"
           mkdir -p dist
-          DEB_SRC="$(ls -1 packages/*.deb | head -n 1)"
-          cp "$DEB_SRC" "dist/HJJHelper_v${VER}.deb"
-          STAGED_DYLIB=".theos/_/var/jb/Library/MobileSubstrate/DynamicLibraries/HJJHelper.dylib"
-          if [ -f "$STAGED_DYLIB" ]; then
-            cp "$STAGED_DYLIB" "dist/HJJHelper_v${VER}.dylib"
-          else
-            DYLIB_PATH="$(find .theos/obj -name 'HJJHelper.dylib' -not -path '*.dSYM*' | head -n 1)"
-            if [ -n "$DYLIB_PATH" ]; then
-              cp "$DYLIB_PATH" "dist/HJJHelper_v${VER}.dylib"
-            fi
+          DYLIB_PATH="$(find .theos/obj -name 'HJJHelper.dylib' -not -path '*.dSYM*' | head -n 1)"
+          test -n "$DYLIB_PATH"
+          OUT="dist/HJJHelper_v${VER}.dylib"
+          cp "$DYLIB_PATH" "$OUT"
+          LDID="$THEOS/toolchain/linux/iphone/bin/ldid"
+          OTOOL="$THEOS/toolchain/linux/iphone/bin/otool"
+          "$LDID" -S "$OUT"
+          "$OTOOL" -D "$OUT" | grep -q '^@rpath/HJJHelper.dylib$'
+          if "$OTOOL" -L "$OUT" | grep -Eq 'CydiaSubstrate|/var/jb/'; then
+            echo "Unexpected jailbreak dependency in injection dylib" >&2
+            exit 1
           fi
           ls -la dist/
-          file "dist/HJJHelper_v${VER}.dylib" || true
+          file "$OUT"
 
-      - name: Upload built deb and dylib
+      - name: Upload built dylib
         uses: actions/upload-artifact@v4
         with:
-          name: DouyinAIHelper-rootless
+          name: QuanDouNeng-arm64-dylib
           path: dist/*
 
       - name: Publish release with dylib
@@ -61,4 +62,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="build-${{ github.run_number }}"
-          gh release create "$TAG" dist/* --title "全都能抖音助手 v1.0.1" --notes "全都能抖音助手 v1.0.1"
+          gh release create "$TAG" dist/*.dylib --title "全都能抖音助手 v1.0.3" --notes "全都能抖音助手 v1.0.3 · arm64 免越狱注入动态库"

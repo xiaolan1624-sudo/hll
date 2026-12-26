@@ -2,6 +2,7 @@
 #import "DAIConfig.h"
 #import "DAITheme.h"
 #import "DAISafeHook.h"
+#import "DAIDiagnosticLog.h"
 #import "DAIVideoExtractor.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -463,11 +464,36 @@ static void DAIMiniAdHookClassIfRelevant(Class cls) {
             os_unfair_lock_unlock(&gMiniAdLock);
             if (!already) {
                 __block IMP origImp = NULL;
-                IMP repl = imp_implementationWithBlock(^BOOL(id selfObj) {
-                    if ([DAIConfig shared].miniAppAdSkipEnabled) return NO;
-                    return origImp ? ((BOOL (*)(id, SEL))origImp)(selfObj, sel) : NO;
-                });
-                IMP actual = DAISafeSwizzle(cls, sel, NO, 'B', "", repl);
+                Method rewardMethod = class_getInstanceMethod(cls, sel);
+                char *rawReturn = rewardMethod ? method_copyReturnType(rewardMethod) : NULL;
+                char returnCode = rawReturn ? rawReturn[0] : '\0';
+                if (rawReturn) free(rawReturn);
+
+                IMP repl = NULL;
+                if (returnCode == 'B' || returnCode == 'c' || returnCode == 'C') {
+                    repl = imp_implementationWithBlock(^BOOL(id selfObj) {
+                        if ([DAIConfig shared].miniAppAdSkipEnabled) return NO;
+                        return origImp ? ((BOOL (*)(id, SEL))origImp)(selfObj, sel) : NO;
+                    });
+                } else if (returnCode == '@') {
+                    repl = imp_implementationWithBlock(^id(id selfObj) {
+                        if ([DAIConfig shared].miniAppAdSkipEnabled) return nil;
+                        return origImp ? ((id (*)(id, SEL))origImp)(selfObj, sel) : nil;
+                    });
+                } else if (returnCode == 'v') {
+                    repl = imp_implementationWithBlock(^(id selfObj) {
+                        if ([DAIConfig shared].miniAppAdSkipEnabled) return;
+                        if (origImp) ((void (*)(id, SEL))origImp)(selfObj, sel);
+                    });
+                } else if (returnCode == 'q' || returnCode == 'Q' || returnCode == 'i' || returnCode == 'I' || returnCode == 'l' || returnCode == 'L') {
+                    repl = imp_implementationWithBlock(^NSInteger(id selfObj) {
+                        if ([DAIConfig shared].miniAppAdSkipEnabled) return 0;
+                        return origImp ? ((NSInteger (*)(id, SEL))origImp)(selfObj, sel) : 0;
+                    });
+                }
+                char expectedReturnCode = (returnCode == 'q' || returnCode == 'Q' || returnCode == 'i' || returnCode == 'I' || returnCode == 'l' || returnCode == 'L') ? 'q' :
+                                          ((returnCode == 'B' || returnCode == 'c' || returnCode == 'C') ? 'B' : returnCode);
+                IMP actual = repl ? DAISafeSwizzle(cls, sel, NO, expectedReturnCode, "", repl) : NULL;
                 if (actual) {
                     origImp = actual;
                     os_unfair_lock_lock(&gMiniAdLock);
@@ -475,7 +501,8 @@ static void DAIMiniAdHookClassIfRelevant(Class cls) {
                     os_unfair_lock_unlock(&gMiniAdLock);
                     hookedAnyOnClass = YES;
                 } else {
-                    imp_removeBlock(repl);
+                    if (repl) imp_removeBlock(repl);
+                    [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"Hook skipped %@.rewardOneMore (41.6.0 返回类型未支持或挂载失败)", clsName]];
                 }
             }
         }

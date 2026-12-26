@@ -2,44 +2,18 @@
 #import "DAIConfig.h"
 
 static const NSInteger kDAIGlassBackdropTag = 0x51444E42; // 'QDNB'
-static NSString * const kDAIRemoteThemeColorsKey = @"dai_remote_active_theme_colors";
 
-static UIColor * _Nullable DAIColorFromHexString(NSString *hex) {
-    if (![hex isKindOfClass:[NSString class]]) return nil;
-    NSString *s = [[hex stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] uppercaseString];
-    if ([s hasPrefix:@"#"]) s = [s substringFromIndex:1];
-    if (s.length != 6 && s.length != 8) return nil;
-    unsigned long long val = 0;
-    if (![[NSScanner scannerWithString:s] scanHexLongLong:&val]) return nil;
-    if (s.length == 6) {
-        return [UIColor colorWithRed:((val >> 16) & 0xFF) / 255.0
-                               green:((val >> 8) & 0xFF) / 255.0
-                                blue:(val & 0xFF) / 255.0
-                               alpha:1.0];
-    }
-    return [UIColor colorWithRed:((val >> 24) & 0xFF) / 255.0
-                           green:((val >> 16) & 0xFF) / 255.0
-                            blue:((val >> 8) & 0xFF) / 255.0
-                           alpha:(val & 0xFF) / 255.0];
-}
-
-static UIColor * _Nullable DAIRemoteThemeColorForKey(NSString *key) {
-    NSDictionary *dict = [[NSUserDefaults standardUserDefaults] dictionaryForKey:kDAIRemoteThemeColorsKey];
-    if (![dict isKindOfClass:[NSDictionary class]]) return nil;
-    return DAIColorFromHexString(dict[key]);
+static UIColor *DAIOpaqueHubBackground(void) {
+    return [UIColor colorWithRed:(17.0 / 255.0) green:(19.0 / 255.0) blue:(26.0 / 255.0) alpha:1.0];
 }
 
 @implementation DAITheme
 
 + (UIColor *)canvasBg {
-    UIColor *remote = DAIRemoteThemeColorForKey(@"background");
-    if (remote) return [remote colorWithAlphaComponent:0.90];
     return [UIColor colorWithRed:0.067 green:0.075 blue:0.102 alpha:0.90];
 }
 
 + (UIColor *)cardBg {
-    UIColor *remote = DAIRemoteThemeColorForKey(@"surface");
-    if (remote) return [remote colorWithAlphaComponent:0.92];
     return [UIColor colorWithRed:0.125 green:0.135 blue:0.172 alpha:0.92];
 }
 
@@ -52,7 +26,7 @@ static UIColor * _Nullable DAIRemoteThemeColorForKey(NSString *key) {
 }
 
 + (UIColor *)amberAccent {
-    return DAIRemoteThemeColorForKey(@"accent") ?: [UIColor colorWithRed:0.961 green:0.620 blue:0.043 alpha:1.0];
+    return [UIColor colorWithRed:0.961 green:0.620 blue:0.043 alpha:1.0];
 }
 
 + (UIColor *)amberSoftBg {
@@ -112,7 +86,8 @@ static UIColor * _Nullable DAIRemoteThemeColorForKey(NSString *key) {
 + (void)applyLiquidGlassBackdropToNavigationController:(nullable UINavigationController *)nav {
     if (!nav) return;
     nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    nav.view.backgroundColor = [UIColor clearColor];
+    nav.view.backgroundColor = DAIOpaqueHubBackground();
+    nav.view.opaque = YES;
     [self attachGlassBackdropToView:nav.view];
 
     UINavigationBarAppearance *app = [[UINavigationBarAppearance alloc] init];
@@ -126,7 +101,7 @@ static UIColor * _Nullable DAIRemoteThemeColorForKey(NSString *key) {
     nav.navigationBar.standardAppearance = app;
     nav.navigationBar.scrollEdgeAppearance = app;
     nav.navigationBar.compactAppearance = app;
-    nav.navigationBar.translucent = YES;
+    nav.navigationBar.translucent = NO;
     nav.navigationBar.tintColor = [self amberAccent];
 }
 
@@ -134,12 +109,14 @@ static UIColor * _Nullable DAIRemoteThemeColorForKey(NSString *key) {
     if (!vc) return;
     vc.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
 
+    vc.view.backgroundColor = DAIOpaqueHubBackground();
+    vc.view.opaque = YES;
     UINavigationController *nav = vc.navigationController;
     if (nav) {
         [self applyLiquidGlassBackdropToNavigationController:nav];
-        vc.view.backgroundColor = [UIColor clearColor];
+        nav.view.backgroundColor = DAIOpaqueHubBackground();
     } else {
-        vc.view.backgroundColor = [UIColor clearColor];
+        vc.view.backgroundColor = DAIOpaqueHubBackground();
         [self attachGlassBackdropToView:vc.view];
     }
 }
@@ -210,7 +187,7 @@ static UIColor * _Nullable DAIRemoteThemeColorForKey(NSString *key) {
     [card addSubview:titleLbl];
 
     UILabel *badge = [[UILabel alloc] init];
-    badge.text = [NSString stringWithFormat:@" %@ ", versionText ?: @"v1.0.2"];
+    badge.text = [NSString stringWithFormat:@" %@ ", versionText ?: @"v1.0.3"];
     badge.font = [UIFont boldSystemFontOfSize:11.0];
     badge.textColor = [self amberLightText];
     badge.backgroundColor = [self amberSoftBg];

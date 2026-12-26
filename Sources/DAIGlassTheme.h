@@ -7,6 +7,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (void)installIfEnabled;
 + (void)refreshAllVisibleTargets;
++ (void)syncCustomWallpaper;
 + (NSString *)summaryTextForCurrentConfig;
 + (UIViewController *)createSettingsViewController;
 + (UIViewController *)createCustomProfileStatsViewController;

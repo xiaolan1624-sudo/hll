@@ -7,6 +7,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (void)installNativeSaveHooks;
 + (void)presentForCurrentVideo;
++ (void)presentForAwemeModel:(nullable id)aweme automaticallySave:(BOOL)automaticallySave;
 + (NSString *)nativeSaveDiagnosticReport;
 
 @end

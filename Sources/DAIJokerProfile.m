@@ -25,6 +25,24 @@ static NSHashTable<UIView *> *gDAICloneButtons = nil;
 static NSString *gPendingAutoCloneUID = nil;
 static NSString *gPendingAutoCloneSecUID = nil;
 static CFAbsoluteTime gPendingAutoCloneExpireAt = 0;
+static id DAIJKVC(id obj, NSString *key);
+
+static id DAIJ_MissingObjectGetterStub(id self, SEL _cmd) { return nil; }
+
+static void DAIJEnsureObjectGetter(Class cls, NSString *selectorName) {
+    if (!cls || selectorName.length == 0) return;
+    SEL selector = NSSelectorFromString(selectorName);
+    if (class_getInstanceMethod(cls, selector)) return;
+    class_addMethod(cls, selector, (IMP)DAIJ_MissingObjectGetterStub, "@@:");
+}
+
+static id DAIJReadFirstAlias(id object, NSArray<NSString *> *keys) {
+    for (NSString *key in keys) {
+        id value = DAIJKVC(object, key);
+        if (value && value != [NSNull null]) return value;
+    }
+    return nil;
+}
 
 static id DAIJKVC(id obj, NSString *key) {
     if (!obj || key.length == 0) return nil;
@@ -174,6 +192,9 @@ static id DAIJ_Hook_Nickname(id self, SEL _cmd) {
 static id DAIJ_Hook_UniqueID(id self, SEL _cmd) {
     IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
     id origVal = orig ? ((id (*)(id, SEL))orig)(self, _cmd) : nil;
+    if (!origVal && sel_isEqual(_cmd, NSSelectorFromString(@"uniqueID"))) {
+        origVal = DAIJReadFirstAlias(self, @[@"uniqueId", @"shortID", @"shortId", @"secUserID"]);
+    }
     if (DAIJHasAnyOverrideEnabled() && DAIJIsSelfUser(self)) {
         NSString *v = DAIJStringOverride(@"uniqueId");
         if (v) return v;
@@ -194,6 +215,7 @@ static id DAIJ_Hook_Signature(id self, SEL _cmd) {
 static id DAIJ_Hook_IPLocation(id self, SEL _cmd) {
     IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
     id origVal = orig ? ((id (*)(id, SEL))orig)(self, _cmd) : nil;
+    if (!origVal) origVal = DAIJReadFirstAlias(self, @[@"IPLocation", @"ip_location", @"cityName", @"city"]);
     if (DAIJHasAnyOverrideEnabled() && DAIJIsSelfUser(self)) {
         NSString *v = DAIJStringOverride(@"ipLocation");
         if (v) return v;
@@ -224,6 +246,7 @@ static id DAIJ_Hook_FollowingCount(id self, SEL _cmd) {
 static id DAIJ_Hook_TotalFavorited(id self, SEL _cmd) {
     IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
     id origVal = orig ? ((id (*)(id, SEL))orig)(self, _cmd) : nil;
+    if (!origVal) origVal = DAIJReadFirstAlias(self, @[@"totalFavoritedCount", @"favoritedCount", @"total_favorited"]);
     if (DAIJHasAnyOverrideEnabled() && DAIJIsSelfUser(self)) {
         NSNumber *n = DAIJNumberOverride(@"totalFavorited", [DAIConfig shared].customProfileLikesText);
         if (n) return n;
@@ -270,6 +293,10 @@ static id DAIJ_Hook_Avatar(id self, SEL _cmd) {
 static id DAIJ_Hook_CoverURL(id self, SEL _cmd) {
     IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
     id origVal = orig ? ((id (*)(id, SEL))orig)(self, _cmd) : nil;
+    if (!origVal) {
+        BOOL white = sel_isEqual(_cmd, NSSelectorFromString(@"whiteCoverURL"));
+        origVal = DAIJReadFirstAlias(self, white ? @[@"whiteCoverUrl", @"whiteCover", @"whiteCoverImage"] : @[@"coverUrl", @"cover", @"coverImage"]);
+    }
     if ([DAIConfig shared].jokerEnabled && DAIJIsSelfUser(self)) {
         if ([origVal isKindOfClass:[NSArray class]] && gCachedJokerCoverPath.length > 0 && [[NSFileManager defaultManager] fileExistsAtPath:gCachedJokerCoverPath]) {
             id first = ((NSArray *)origVal).firstObject;
@@ -769,6 +796,9 @@ static void DAIJ_Hook_MyProfileViewWillAppear(id self, SEL _cmd, BOOL animated) 
     NSInteger modelHooked = 0;
     Class userCls = NSClassFromString(@"AWEUserModel");
     if (userCls) {
+        for (NSString *compatName in @[@"uniqueID", @"ipLocation", @"totalFavorited", @"coverURL", @"whiteCoverURL"]) {
+            DAIJEnsureObjectGetter(userCls, compatName);
+        }
         if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"nickname"), NO, '@', "", (IMP)DAIJ_Hook_Nickname)) modelHooked++;
         if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"uniqueID"), NO, '@', "", (IMP)DAIJ_Hook_UniqueID)) modelHooked++;
         if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"shortID"), NO, '@', "", (IMP)DAIJ_Hook_UniqueID)) modelHooked++;

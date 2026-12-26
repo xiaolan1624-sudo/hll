@@ -32,46 +32,34 @@ static BOOL DAILiveViewContainsPlayerSurface(UIView *v, NSInteger depth) {
     return NO;
 }
 
-static BOOL DAILiveClassLooksLikeTextOrChat(NSString *clsName) {
+static BOOL DAILiveClassMatchesEnabledWidget(NSString *clsName, DAIConfig *cfg) {
     NSString *low = clsName.lowercaseString;
-    for (NSString *safe in @[@"messagelist", @"publicscreen", @"chat", @"comment", @"danmaku", @"label", @"text", @"input"]) {
-        if ([low containsString:safe]) return YES;
+    if (cfg.liveHideShoppingCartEnabled) {
+        for (NSString *kw in @[@"shoppingcart", @"shopping_cart", @"ecomcart", @"shopcart", @"goodsbasket"]) {
+            if ([low containsString:kw]) return YES;
+        }
+    }
+    if (cfg.liveHideRedEnvelopeEnabled) {
+        for (NSString *kw in @[@"luckybox", @"redpacket", @"redenvelope", @"red_envelope", @"lotterygift"]) {
+            if ([low containsString:kw]) return YES;
+        }
+    }
+    if (cfg.liveHideHourRankBannerEnabled) {
+        for (NSString *kw in @[@"hourrank", @"hour_rank", @"activitybanner", @"taskbanner"]) {
+            if ([low containsString:kw]) return YES;
+        }
     }
     return NO;
 }
 
-static BOOL DAILiveClassLooksLikeWidgetOrPendant(NSString *clsName) {
-    if (DAILiveClassLooksLikeTextOrChat(clsName)) return NO;
-    NSString *low = clsName.lowercaseString;
-    // 严格白名单：仅隐藏明确的福袋/电商购物车/活动卡，绝不误伤公屏聊天文字
-    for (NSString *kw in @[@"luckybox", @"lottery", @"redenvelope", @"ecomcard", @"goodscard",
-                           @"shoppingcard", @"activitybanner", @"hourrank", @"taskbanner", @"adcard"]) {
-        if ([low containsString:kw]) return YES;
-    }
-    return NO;
-}
-
-static BOOL DAILiveClassLooksLikeInteractionOverlay(NSString *clsName) {
-    NSString *low = clsName.lowercaseString;
-    for (NSString *kw in @[@"messagelist", @"toolbar", @"giftbar", @"inputbar",
-                           @"anchortop", @"audiencelist", @"ranklist", @"publicscreen", @"danmaku"]) {
-        if ([low containsString:kw]) return YES;
-    }
-    return DAILiveClassLooksLikeWidgetOrPendant(clsName);
-}
-
-static void DAILiveApplyTreeRules(UIView *root, BOOL cleanScreen, BOOL hideWidgets, NSInteger depth) {
+static void DAILiveApplyTreeRules(UIView *root, NSInteger depth) {
     if (!root || depth > 7) return;
+    DAIConfig *cfg = [DAIConfig shared];
     for (UIView *sub in root.subviews) {
         NSString *cls = NSStringFromClass([sub class]);
         if ([cls hasPrefix:@"DAI"]) continue;
 
-        BOOL shouldHide = NO;
-        if (cleanScreen && DAILiveClassLooksLikeInteractionOverlay(cls) && !DAILiveViewContainsPlayerSurface(sub, 0)) {
-            shouldHide = YES;
-        } else if (hideWidgets && DAILiveClassLooksLikeWidgetOrPendant(cls) && !DAILiveViewContainsPlayerSurface(sub, 0)) {
-            shouldHide = YES;
-        }
+        BOOL shouldHide = DAILiveClassMatchesEnabledWidget(cls, cfg) && !DAILiveViewContainsPlayerSurface(sub, 0);
 
         if (shouldHide) {
             objc_setAssociatedObject(sub, &kDAILiveHiddenByUsKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -81,18 +69,14 @@ static void DAILiveApplyTreeRules(UIView *root, BOOL cleanScreen, BOOL hideWidge
                 sub.hidden = NO;
                 objc_setAssociatedObject(sub, &kDAILiveHiddenByUsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
-            DAILiveApplyTreeRules(sub, cleanScreen, hideWidgets, depth + 1);
+            DAILiveApplyTreeRules(sub, depth + 1);
         }
     }
 }
 
 static void DAILiveApplyToInteractionView(UIView *view) {
     if (!view || ![DAIAuthorGate isUnlocked]) return;
-    DAIConfig *cfg = [DAIConfig shared];
-    BOOL cleanOn = cfg.liveCleanScreenEnabled;
-    BOOL widgetOn = cfg.liveHideWidgetsEnabled;
-    // 两个开关都关闭时仅恢复曾被本模块隐藏的视图，绝不主动隐藏直播间任何文字或容器
-    DAILiveApplyTreeRules(view, cleanOn, widgetOn, 0);
+    DAILiveApplyTreeRules(view, 0);
 }
 
 static void DAI_Hook_LiveOverlayLayout(id self, SEL _cmd) {
@@ -172,6 +156,52 @@ static id DAI_Hook_LiveDefaultQualityGet(id self, SEL _cmd) {
     return raw;
 }
 
+static NSString *DAILiveResolutionLabel(id item) {
+    if ([item isKindOfClass:[NSString class]]) return (NSString *)item;
+    if ([item isKindOfClass:[NSDictionary class]]) {
+        NSDictionary *dict = (NSDictionary *)item;
+        for (NSString *key in @[@"key", @"resolutionKey", @"qualityKey", @"name", @"title", @"resolution", @"desc"]) {
+            id value = dict[key];
+            if ([value isKindOfClass:[NSString class]]) return value;
+        }
+    }
+    for (NSString *key in @[@"sdkKey", @"resolutionKey", @"qualityKey", @"key", @"name", @"title", @"resolution", @"desc"]) {
+        SEL selector = NSSelectorFromString(key);
+        if (![item respondsToSelector:selector]) continue;
+        @try {
+            id value = [item valueForKey:key];
+            if ([value isKindOfClass:[NSString class]]) return value;
+        } @catch (__unused NSException *exception) {}
+    }
+    return @"";
+}
+
+static NSInteger DAILiveResolutionScore(id item) {
+    NSString *label = DAILiveResolutionLabel(item).lowercaseString;
+    if ([label containsString:@"4k"] || [label containsString:@"2160"] || [label containsString:@"uhd"] || [label containsString:@"origin"]) return 500;
+    if ([label containsString:@"1080"] || [label containsString:@"blue"] || [label containsString:@"蓝光"] || [label containsString:@"hd"]) return 400;
+    if ([label containsString:@"720"] || [label containsString:@"high"]) return 300;
+    if ([label containsString:@"540"] || [label containsString:@"standard"]) return 200;
+    if ([label containsString:@"480"] || [label containsString:@"sd"] || [label containsString:@"smooth"]) return 100;
+    return 0;
+}
+
+static void DAI_Hook_LiveResolutionItemsSet(id self, SEL _cmd, id items) {
+    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
+    if (!orig) return;
+    if ([DAIConfig shared].liveHighestQualityEnabled && [DAIAuthorGate isUnlocked] && [items isKindOfClass:[NSArray class]]) {
+        NSArray *sorted = [(NSArray *)items sortedArrayUsingComparator:^NSComparisonResult(id a, id b) {
+            NSInteger sa = DAILiveResolutionScore(a), sb = DAILiveResolutionScore(b);
+            if (sa > sb) return NSOrderedAscending;
+            if (sa < sb) return NSOrderedDescending;
+            return NSOrderedSame;
+        }];
+        ((void (*)(id, SEL, id))orig)(self, _cmd, sorted);
+        return;
+    }
+    ((void (*)(id, SEL, id))orig)(self, _cmd, items);
+}
+
 #pragma mark - Live Enhance Settings VC
 
 @interface DAILiveEnhanceSettingsVC : UITableViewController
@@ -197,18 +227,18 @@ static id DAI_Hook_LiveDefaultQualityGet(id self, SEL _cmd) {
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return section == 0 ? @"直播画面与画质优化" : @"41.6.0 真机挂载自检";
+    return section == 0 ? @"直播间单项开关" : @"41.6.0 真机挂载自检";
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 0) {
-        return @"直播清屏会隐藏公屏评论、底部礼物栏和浮窗，仅保留高清视频流；屏蔽挂件则保留聊天仅去掉福袋、小黄车与活动浮窗。";
+        return @"只处理购物车、福袋红包和小时榜活动横幅；直播公屏聊天文字始终保留。";
     }
     return nil;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 3 : 1;
+    return section == 0 ? 4 : 1;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -217,13 +247,17 @@ static id DAI_Hook_LiveDefaultQualityGet(id self, SEL _cmd) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         if (indexPath.row == 0) {
-            cell.textLabel.text = @"直播间一键纯净清屏";
-            cell.detailTextLabel.text = @"隐藏公屏聊天、礼物栏与活动挂件，沉浸看直播";
-            cell.accessoryView = [DAITheme amberSwitchOn:cfg.liveCleanScreenEnabled target:self action:@selector(toggleClean:)];
+            cell.textLabel.text = @"屏蔽直播购物车";
+            cell.detailTextLabel.text = @"隐藏匹配到的商品购物车浮层";
+            cell.accessoryView = [DAITheme amberSwitchOn:cfg.liveHideShoppingCartEnabled target:self action:@selector(toggleShoppingCart:)];
         } else if (indexPath.row == 1) {
-            cell.textLabel.text = @"屏蔽直播间挂件 / 福袋 / 购物车";
-            cell.detailTextLabel.text = @"保留正常弹幕，仅隐藏福袋、小时榜与电商浮窗";
-            cell.accessoryView = [DAITheme amberSwitchOn:cfg.liveHideWidgetsEnabled target:self action:@selector(toggleWidgets:)];
+            cell.textLabel.text = @"屏蔽福袋与红包";
+            cell.detailTextLabel.text = @"隐藏匹配到的抽奖、福袋与红包浮层";
+            cell.accessoryView = [DAITheme amberSwitchOn:cfg.liveHideRedEnvelopeEnabled target:self action:@selector(toggleRedEnvelope:)];
+        } else if (indexPath.row == 2) {
+            cell.textLabel.text = @"屏蔽小时榜活动横幅";
+            cell.detailTextLabel.text = @"隐藏匹配到的小时榜和活动横幅";
+            cell.accessoryView = [DAITheme amberSwitchOn:cfg.liveHideHourRankBannerEnabled target:self action:@selector(toggleHourRank:)];
         } else {
             cell.textLabel.text = @"直播间自动最高画质（原画/蓝光）";
             cell.detailTextLabel.text = @"进直播间优先切至最高清晰度档位";
@@ -238,8 +272,9 @@ static id DAI_Hook_LiveDefaultQualityGet(id self, SEL _cmd) {
     return cell;
 }
 
-- (void)toggleClean:(UISwitch *)sw { [DAIConfig shared].liveCleanScreenEnabled = sw.on; [DAILiveEnhance syncLiveUIWithConfig]; }
-- (void)toggleWidgets:(UISwitch *)sw { [DAIConfig shared].liveHideWidgetsEnabled = sw.on; [DAILiveEnhance syncLiveUIWithConfig]; }
+- (void)toggleShoppingCart:(UISwitch *)sw { [DAIConfig shared].liveHideShoppingCartEnabled = sw.on; [DAILiveEnhance syncLiveUIWithConfig]; }
+- (void)toggleRedEnvelope:(UISwitch *)sw { [DAIConfig shared].liveHideRedEnvelopeEnabled = sw.on; [DAILiveEnhance syncLiveUIWithConfig]; }
+- (void)toggleHourRank:(UISwitch *)sw { [DAIConfig shared].liveHideHourRankBannerEnabled = sw.on; [DAILiveEnhance syncLiveUIWithConfig]; }
 - (void)toggleQuality:(UISwitch *)sw { [DAIConfig shared].liveHighestQualityEnabled = sw.on; }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -284,7 +319,7 @@ static id DAI_Hook_LiveDefaultQualityGet(id self, SEL _cmd) {
         DAILiveLogNode(@"直播清屏/挂件", vcName, @"viewDidLayoutSubviews", ok);
     }
 
-    for (NSString *vName in @[@"IESLiveContainerView", @"IESLiveShortTouchAreaView", @"IESLivePublicScreenView"]) {
+    for (NSString *vName in @[@"IESLiveContainerView", @"IESLiveShortTouchAreaView"]) {
         Class cls = NSClassFromString(vName);
         if (!cls) {
             DAILiveLogNode(@"直播视图", vName, @"(class)", NO);
@@ -317,6 +352,11 @@ static id DAI_Hook_LiveDefaultQualityGet(id self, SEL _cmd) {
             }
         }
     }
+    Class resolutionConfig = NSClassFromString(@"IESLiveResolutionChooseViewBaseConfig");
+    BOOL resolutionConfigHooked = resolutionConfig &&
+        (DAISafeSwizzleAllowInherited(resolutionConfig, NSSelectorFromString(@"setResolutionItemArray:"), NO, 'v', "@", (IMP)DAI_Hook_LiveResolutionItemsSet) != NULL);
+    if (resolutionConfigHooked) hitCount++;
+    DAILiveLogNode(@"直播原画", @"IESLiveResolutionChooseViewBaseConfig", @"setResolutionItemArray:", resolutionConfigHooked);
 
     [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"直播间增强挂载完成（命中 %ld 项）", (long)hitCount]];
 }
@@ -332,10 +372,11 @@ static id DAI_Hook_LiveDefaultQualityGet(id self, SEL _cmd) {
 + (NSString *)summaryTextForCurrentConfig {
     DAIConfig *cfg = [DAIConfig shared];
     NSMutableArray *on = [NSMutableArray array];
-    if (cfg.liveCleanScreenEnabled) [on addObject:@"纯净清屏"];
-    if (cfg.liveHideWidgetsEnabled) [on addObject:@"屏蔽挂件"];
+    if (cfg.liveHideShoppingCartEnabled) [on addObject:@"屏蔽购物车"];
+    if (cfg.liveHideRedEnvelopeEnabled) [on addObject:@"屏蔽福袋红包"];
+    if (cfg.liveHideHourRankBannerEnabled) [on addObject:@"屏蔽小时榜横幅"];
     if (cfg.liveHighestQualityEnabled) [on addObject:@"自动原画"];
-    return on.count > 0 ? [NSString stringWithFormat:@"已开启：%@", [on componentsJoinedByString:@" · "]] : @"未开启 · 支持清屏/去挂件/原画画质";
+    return on.count > 0 ? [NSString stringWithFormat:@"已开启：%@", [on componentsJoinedByString:@" · "]] : @"未开启 · 聊天公屏保持可见";
 }
 
 + (NSString *)hookDiagnosticReport {
