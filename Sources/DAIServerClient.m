@@ -4,6 +4,7 @@
 #import "DAIDiagnosticLog.h"
 #import "DAIVideoExtractor.h"
 #import <CommonCrypto/CommonDigest.h>
+#import <objc/runtime.h>
 
 // 唯一服务器地址常量：后续 Muse 切换 HTTPS 域名时只改这一行即可
 static NSString * const kDYSServerBaseURL = @"http://103.236.77.192:26038";
@@ -335,8 +336,42 @@ static void DAIServerDownloadAndVerifyPackage(NSString *downloadURL,
                 [weakSelf presentViewController:alert animated:YES completion:nil];
                 return;
             }
-            [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"云端 ZIP 皮肤包已保存：%@", destination.lastPathComponent]];
-            UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"皮肤包已下载" message:[NSString stringWithFormat:@"%@（v%@）已保存到 Documents/QuanDouNeng/Themes。", name ?: @"云端皮肤", version ?: @"latest"] preferredStyle:UIAlertControllerStyleAlert];
+            BOOL applied = NO;
+            NSError *installError = nil;
+            Class skinManager = NSClassFromString(@"DAIDouyinSkinManager");
+            SEL installSelector = NSSelectorFromString(@"installAndApplySkinZipAtPath:themeID:name:error:");
+            if ([skinManager respondsToSelector:installSelector]) {
+                @try {
+                    NSMethodSignature *signature = [skinManager methodSignatureForSelector:installSelector];
+                    NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+                    invocation.target = skinManager;
+                    invocation.selector = installSelector;
+                    NSString *pathArgument = destination;
+                    NSString *idArgument = themeID ?: @"";
+                    NSString *nameArgument = name ?: themeID ?: @"Theme";
+                    NSError *__strong errorArgument = nil;
+                    NSError *__strong *errorPointer = &errorArgument;
+                    [invocation setArgument:&pathArgument atIndex:2];
+                    [invocation setArgument:&idArgument atIndex:3];
+                    [invocation setArgument:&nameArgument atIndex:4];
+                    [invocation setArgument:&errorPointer atIndex:5];
+                    [invocation invoke];
+                    installError = errorArgument;
+                    const char *returnType = signature.methodReturnType;
+                    if (returnType && (returnType[0] == 'B' || returnType[0] == 'c')) {
+                        BOOL returned = NO;
+                        [invocation getReturnValue:&returned];
+                        applied = returned;
+                    } else {
+                        applied = (installError == nil);
+                    }
+                } @catch (NSException *exception) {
+                    installError = [NSError errorWithDomain:@"QDNThemeInstall" code:1 userInfo:@{NSLocalizedDescriptionKey: exception.reason ?: @"Skin installation failed"}];
+                }
+            }
+            [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"Cloud ZIP theme %@: %@", applied ? @"installed and applied" : @"saved", destination.lastPathComponent]];
+            NSString *result = applied ? @"已下载并应用到抖音界面。" : (installError ? [NSString stringWithFormat:@"已下载，但应用失败：%@", installError.localizedDescription] : @"已保存到 Documents/QuanDouNeng/Themes（当前没有可用的 DAIDouyinSkinManager）。");
+            UIAlertController *alert = [UIAlertController alertControllerWithTitle:applied ? @"皮肤已应用" : @"皮肤包已下载" message:[NSString stringWithFormat:@"%@（v%@）%@", name ?: @"云端皮肤", version ?: @"latest", result] preferredStyle:UIAlertControllerStyleAlert];
             [alert addAction:[UIAlertAction actionWithTitle:@"分享文件" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
                 UIActivityViewController *activity = [[UIActivityViewController alloc] initWithActivityItems:@[[NSURL fileURLWithPath:destination]] applicationActivities:nil];
                 activity.popoverPresentationController.sourceView = weakSelf.view;

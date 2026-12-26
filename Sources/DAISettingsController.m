@@ -27,6 +27,7 @@
 #import "DAIUpdateChecker.h"
 #import "DAIServerClient.h"
 #import "DAIGlassTheme.h"
+#import <objc/message.h>
 
 static UIColor *DAIAccentTeal(void) {
     return [DAITheme amberAccent];
@@ -2968,6 +2969,20 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
         self.isSearching = NO;
         [self.searchBar resignFirstResponder];
     }
+    if (sender.tag == 1) {
+        Class beautyClass = NSClassFromString(@"DAIBeautyHubViewController");
+        UIViewController *beautyVC = nil;
+        if (beautyClass) {
+            beautyVC = [[beautyClass alloc] init];
+        } else {
+            Class fallbackClass = NSClassFromString(@"DAIGlassSettingsVC");
+            beautyVC = fallbackClass ? [[fallbackClass alloc] init] : [DAIGlassTheme createSettingsViewController];
+        }
+        if (beautyVC && beautyVC != self) {
+            [self.navigationController pushViewController:beautyVC animated:YES];
+            return;
+        }
+    }
     [self selectTabIndex:sender.tag animated:YES];
 }
 
@@ -3000,7 +3015,12 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
 }
 
 - (NSArray<NSString *> *)shortcutKeys {
-    NSArray<NSString *> *saved = [[NSUserDefaults standardUserDefaults] stringArrayForKey:@"dai_v103_shortcut_slots"];
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSArray<NSString *> *saved = [defaults stringArrayForKey:@"qdn_shortcut_slots_v1"];
+    if (saved.count != 4) {
+        saved = [defaults stringArrayForKey:@"dai_v103_shortcut_slots"];
+        if (saved.count == 4) [defaults setObject:saved forKey:@"qdn_shortcut_slots_v1"];
+    }
     if (saved.count == 4) return saved;
     return @[@"playback", @"media_saver", @"ai_hub", @"edit_scenes"];
 }
@@ -3239,7 +3259,7 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
         [sheet addAction:[UIAlertAction actionWithTitle:item.title style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
             NSMutableArray *keys = [[self shortcutKeys] mutableCopy];
             keys[(NSUInteger)slot] = item.itemId;
-            [[NSUserDefaults standardUserDefaults] setObject:keys forKey:@"dai_v103_shortcut_slots"];
+            [[NSUserDefaults standardUserDefaults] setObject:keys forKey:@"qdn_shortcut_slots_v1"];
             [self refreshTabHeader];
         }]];
     }
@@ -3248,14 +3268,14 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
         [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"场景包：%@", scene[@"title"] ?: @"未命名"] style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
             NSMutableArray *keys = [[self shortcutKeys] mutableCopy];
             keys[(NSUInteger)slot] = sceneKey;
-            [[NSUserDefaults standardUserDefaults] setObject:keys forKey:@"dai_v103_shortcut_slots"];
+            [[NSUserDefaults standardUserDefaults] setObject:keys forKey:@"qdn_shortcut_slots_v1"];
             [self refreshTabHeader];
         }]];
     }
     [sheet addAction:[UIAlertAction actionWithTitle:@"新建快捷场景包" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { [self presentSceneBuilderWithSelectedIDs:@[]]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"不绑定功能" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *a) {
         NSMutableArray *keys = [[self shortcutKeys] mutableCopy]; keys[(NSUInteger)slot] = @"";
-        [[NSUserDefaults standardUserDefaults] setObject:keys forKey:@"dai_v103_shortcut_slots"];
+        [[NSUserDefaults standardUserDefaults] setObject:keys forKey:@"qdn_shortcut_slots_v1"];
         [self refreshTabHeader];
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
@@ -3343,6 +3363,16 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
     [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"dai_remote_active_theme_id"];
     [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"dai_remote_active_theme_name"];
     [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"dai_remote_active_theme_ver"];
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    for (NSString *key in defaults.dictionaryRepresentation.allKeys) {
+        if ([key hasPrefix:@"qdn_"]) [defaults removeObjectForKey:key];
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"QDNResetAllUIAndSkinsNotification" object:nil];
+    Class skinManager = NSClassFromString(@"DAIDouyinSkinManager");
+    SEL resetSkins = NSSelectorFromString(@"resetAllSkins");
+    if ([skinManager respondsToSelector:resetSkins]) {
+        ((void (*)(id, SEL))objc_msgSend)(skinManager, resetSkins);
+    }
     NSString *themePath = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/QuanDouNeng/Themes"];
     [[NSFileManager defaultManager] removeItemAtPath:themePath error:nil];
     [DAIFloatingButton syncVisibilityWithConfig];

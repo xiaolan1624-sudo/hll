@@ -123,8 +123,16 @@ static UIColor *DAIOpaqueHubBackground(void) {
 
 + (void)applyAmberStyleToTableView:(UITableView *)tableView {
     if (!tableView) return;
-    tableView.backgroundColor = [UIColor clearColor];
-    tableView.backgroundView = nil;
+    tableView.backgroundColor = DAIOpaqueHubBackground();
+    tableView.opaque = YES;
+    UIView *background = tableView.backgroundView;
+    if (!background) {
+        background = [[UIView alloc] initWithFrame:tableView.bounds];
+        background.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        tableView.backgroundView = background;
+    }
+    background.backgroundColor = DAIOpaqueHubBackground();
+    background.opaque = YES;
     tableView.separatorColor = [UIColor colorWithWhite:1.0 alpha:0.10];
     tableView.tintColor = [self amberAccent];
 }
