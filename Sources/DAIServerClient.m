@@ -8,7 +8,7 @@
 
 // 唯一服务器地址常量：后续 Muse 切换 HTTPS 域名时只改这一行即可
 static NSString * const kDYSServerBaseURL = @"http://103.236.77.192:26038";
-static const NSInteger kDAILocalBuildNumber = 3; // v1.0.3 -> build 3
+static const NSInteger kDAILocalBuildNumber = 4; // v1.0.4 -> build 4
 
 static NSString * const kDAIServerLastSyncTSKey         = @"dai_server_last_sync_ts";
 static NSString * const kDAIServerSkippedVerKey         = @"dai_server_skipped_version";
