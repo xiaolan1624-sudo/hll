@@ -67,3 +67,12 @@ d524fa682046ebbe5c5c0ea6b9c42db177f32cd765cdf5983b8f9138c960f5b9  dist/HJJHelper
 - 当前完成编译、链接、签名与依赖检查；尚未在 iPhone 上运行。请重点测试原生保存、视频/图集、直播画质、底栏按钮、壁纸与目录分享。
 - ZIP 会下载或导入到 `Documents/QuanDouNeng/Themes/` 并可分享导出。尚无目标主题 ZIP 格式说明，因此不会解压或将未知格式写入抖音界面。
 - Muse 地址目前是 HTTP。若抖音 41.6.0 的 ATS 策略阻止请求，备用解析需要 HTTPS 或运行环境允许该 HTTP 请求；本地直链路线不依赖 Muse。
+# v1.0.4 Final Build
+
+- Build: `THEOS=/home/dev/theos THEOS make clean all FINALPACKAGE=1` (arm64, no warnings).
+- File: `dist/HJJHelper_v1.0.4.dylib` — Mach-O 64-bit arm64 dynamically linked shared library.
+- Install name: `@rpath/HJJHelper.dylib`.
+- SHA-256: `2beadb59a9234359d52dba54aa59d7d83c6e5efeda8ceb45007bb0ff07ecb454`.
+- Size: `1867296` bytes.
+- `otool -L`: `@rpath/HJJHelper.dylib`, `/usr/lib/libobjc.A.dylib`, Foundation, CoreFoundation, UIKit, CoreGraphics, QuartzCore, CoreText, AVFoundation, Photos, Security, MediaPlayer, ImageIO, `/usr/lib/libsqlite3.dylib`, `/usr/lib/libc++.1.dylib`, `/usr/lib/libSystem.B.dylib`, CoreMedia. No CydiaSubstrate, `/var/jb/`, or third-party dynamic library dependency found.
+- Three-way merge: agent 3 media/runtime hooks; agent 4 beauty hub and skin manager; agent 2 UI, theme, settings, server client, package metadata.
