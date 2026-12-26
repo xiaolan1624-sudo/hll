@@ -9,6 +9,7 @@
 #import "DAIVideoMetaLabel.h"
 #import <Photos/Photos.h>
 #import <AVFoundation/AVFoundation.h>
+#import <ImageIO/ImageIO.h>
 #import <objc/runtime.h>
 
 static BOOL gDAINativeSaveHooksInstalled = NO;
@@ -129,11 +130,12 @@ static NSString *DAIMSDetectAudioExt(NSData *data, NSURLResponse *resp, NSString
 }
 
 static NSURLSession *DAIMSCreateCleanSessionWithDelegate(id<NSURLSessionDelegate> _Nullable delegate) {
-    NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-    cfg.protocolClasses = @[];
-    cfg.timeoutIntervalForRequest = 20.0;
+    // 参考 huami1314/DYYY：使用宿主 defaultSessionConfiguration，保留正常 TLS/DNS/CDN 连通性
+    NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration defaultSessionConfiguration];
+    cfg.timeoutIntervalForRequest = 30.0;
     cfg.timeoutIntervalForResource = 120.0;
-    cfg.HTTPMaximumConnectionsPerHost = 4;
+    cfg.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    cfg.HTTPMaximumConnectionsPerHost = 6;
     return [NSURLSession sessionWithConfiguration:cfg delegate:delegate delegateQueue:nil];
 }
 
@@ -146,12 +148,31 @@ static NSMutableURLRequest *DAIMSRequestForURLString(NSString *urlStr, BOOL with
         [req setValue:@"https://www.douyin.com/" forHTTPHeaderField:@"Referer"];
         [req setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148" forHTTPHeaderField:@"User-Agent"];
     } else {
-        // 动态读取当前宿主抖音版本号，避免旧版 UA 触发 CDN 403
-        NSString *appVer = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"41.6.0";
-        [req setValue:[NSString stringWithFormat:@"Aweme/%@ (iPhone; iOS 18.0; Scale/3.00)", appVer] forHTTPHeaderField:@"User-Agent"];
         [req setValue:@"*/*" forHTTPHeaderField:@"Accept"];
     }
     return req;
+}
+
+static UIImage * _Nullable DAIMSDecodeImageFromRawData(NSData *data) {
+    if (data.length < 32) return nil;
+    // 排除误返回的 HTML / JSON 报错页
+    const uint8_t *b = (const uint8_t *)data.bytes;
+    if (b[0] == '<' || b[0] == '{' || b[0] == '[') return nil;
+
+    UIImage *img = [UIImage imageWithData:data];
+    if (img) return img;
+
+    // 兜底使用 ImageIO 原生解码（兼容抖音 CDN 下发的 WebP / HEIC / HEIF 图集）
+    CGImageSourceRef src = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+    if (src) {
+        CGImageRef cgImg = CGImageSourceCreateImageAtIndex(src, 0, NULL);
+        if (cgImg) {
+            img = [UIImage imageWithCGImage:cgImg];
+            CGImageRelease(cgImg);
+        }
+        CFRelease(src);
+    }
+    return img;
 }
 
 static BOOL DAIMSFileLooksLikeValidVideo(NSString *path, NSString **outReason) {
@@ -287,21 +308,21 @@ static void DAIMSSuccessHaptic(void) {
 - (instancetype)initWithFrame:(CGRect)frame media:(DAIParsedMediaInfo *)media {
     if (self = [super initWithFrame:frame]) {
         _media = media;
-        self.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.52];
+        self.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.68];
 
         UIView *dim = [[UIView alloc] initWithFrame:frame];
         dim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [dim addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dismiss)]];
         [self addSubview:dim];
 
+        // 94% 高不透明度深炭磨砂底板，彻底解决背景画面穿透看不清文字的问题
         UIView *card = [[UIView alloc] init];
         card.translatesAutoresizingMaskIntoConstraints = NO;
-        card.backgroundColor = [DAITheme cardBg];
+        card.backgroundColor = [UIColor colorWithRed:0.095 green:0.105 blue:0.140 alpha:0.94];
         card.layer.cornerRadius = 22.0;
-        card.layer.borderWidth = 1.1;
-        card.layer.borderColor = [UIColor colorWithRed:0.961 green:0.620 blue:0.043 alpha:0.42].CGColor;
+        card.layer.borderWidth = 1.0;
+        card.layer.borderColor = [UIColor colorWithRed:0.961 green:0.620 blue:0.043 alpha:0.45].CGColor;
         card.clipsToBounds = YES;
-        [DAIGlassTheme applyGlassSurfaceToView:card cornerRadius:22.0];
         self.card = card;
         [self addSubview:card];
         self.selectedQualityIndex = -1;
@@ -444,20 +465,25 @@ static void DAIMSSuccessHaptic(void) {
             [root addArrangedSubview:qBtn];
         }
 
-        // 5. Secondary Row: Save Music + Save HD Avatar
-        UIStackView *row2 = [[UIStackView alloc] init];
-        row2.axis = UILayoutConstraintAxisHorizontal;
-        row2.distribution = UIStackViewDistributionFillEqually;
-        row2.spacing = 10.0;
-        [row2.heightAnchor constraintEqualToConstant:40].active = YES;
-
-        UIButton *musicBtn = [self secondaryButtonWithTitle:@"🎵 提取原声音乐" action:@selector(saveMusicTapped)];
-        if (media.musicURL.length == 0) { musicBtn.enabled = NO; musicBtn.alpha = 0.4; }
-        UIButton *avatarBtn = [self secondaryButtonWithTitle:@"🖼 保存高清头像" action:@selector(saveAvatarTapped)];
-        if (media.avatarURL.length == 0) { avatarBtn.enabled = NO; avatarBtn.alpha = 0.4; }
-        [row2 addArrangedSubview:musicBtn];
-        [row2 addArrangedSubview:avatarBtn];
-        [root addArrangedSubview:row2];
+        // 5. Secondary Row: 仅展示当前作品真实可用的按钮（拿不到地址的按钮直接隐藏，绝不放灰掉的假按钮）
+        BOOL hasMusic = (media.musicURL.length > 0);
+        BOOL hasAvatar = (media.avatarURL.length > 0);
+        if (hasMusic || hasAvatar) {
+            UIStackView *row2 = [[UIStackView alloc] init];
+            row2.axis = UILayoutConstraintAxisHorizontal;
+            row2.distribution = UIStackViewDistributionFillEqually;
+            row2.spacing = 10.0;
+            [row2.heightAnchor constraintEqualToConstant:40].active = YES;
+            if (hasMusic) {
+                UIButton *musicBtn = [self secondaryButtonWithTitle:@"🎵 提取原声音乐" action:@selector(saveMusicTapped)];
+                [row2 addArrangedSubview:musicBtn];
+            }
+            if (hasAvatar) {
+                UIButton *avatarBtn = [self secondaryButtonWithTitle:@"🖼 保存高清头像" action:@selector(saveAvatarTapped)];
+                [row2 addArrangedSubview:avatarBtn];
+            }
+            [root addArrangedSubview:row2];
+        }
 
         // 6. Utility Row: Copy Caption + Copy Clean Link
         UIStackView *row3 = [[UIStackView alloc] init];
@@ -1199,11 +1225,31 @@ didFinishDownloadingToURL:(NSURL *)location {
     [[sess dataTaskWithRequest:req completionHandler:^(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error) {
         [sess finishTasksAndInvalidate];
         NSInteger code = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 200;
-        UIImage *img = (code >= 200 && code < 300 && data.length > 512) ? [UIImage imageWithData:data] : nil;
+        UIImage *img = (code >= 200 && code < 300 && data.length > 256) ? DAIMSDecodeImageFromRawData(data) : nil;
         if (!img) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [self saveAlbumQueue:queue pos:pos mirrorIndex:mirrorIdx + 1 savedCount:saved liveSavedCount:liveSaved failCount:failed];
-            });
+            // 带 Web Referer 重试同一线路一次再切下一镜像
+            NSURLRequest *retryReq = DAIMSRequestForURLString(mirrors[(NSUInteger)mirrorIdx], YES);
+            NSURLSession *retrySess = DAIMSCreateCleanSessionWithDelegate(nil);
+            [[retrySess dataTaskWithRequest:retryReq completionHandler:^(NSData * _Nullable rData, NSURLResponse * _Nullable rResp, NSError * _Nullable rErr) {
+                [retrySess finishTasksAndInvalidate];
+                NSInteger rCode = [rResp isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)rResp).statusCode : 0;
+                UIImage *rImg = (rCode >= 200 && rCode < 300 && rData.length > 256) ? DAIMSDecodeImageFromRawData(rData) : nil;
+                if (!rImg) {
+                    [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"图集节点失败 idx=%ld code=%ld/%ld bytes=%lu err=%@",
+                                                   (long)mirrorIdx, (long)code, (long)rCode, (unsigned long)rData.length, rErr.localizedDescription ?: @"decode_nil"]];
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        [self saveAlbumQueue:queue pos:pos mirrorIndex:mirrorIdx + 1 savedCount:saved liveSavedCount:liveSaved failCount:failed];
+                    });
+                    return;
+                }
+                [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+                    [PHAssetChangeRequest creationRequestForAssetFromImage:rImg];
+                } completionHandler:^(BOOL success, NSError * _Nullable saveErr) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        [self saveAlbumQueue:queue pos:pos + 1 mirrorIndex:0 savedCount:saved + (success ? 1 : 0) liveSavedCount:liveSaved failCount:failed + (success ? 0 : 1)];
+                    });
+                }];
+            }] resume];
             return;
         }
 
@@ -1406,10 +1452,13 @@ didFinishDownloadingToURL:(NSURL *)location {
     info.captionText = ctx.descText ?: @"";
     info.durationSeconds = ctx.durationSeconds;
 
-    id author = DAIMSKVC(aweme, @"author");
+    id author = DAIMSKVC(aweme, @"author") ?: DAIMSKVC(aweme, @"authorInfo");
     if (author) {
         if (info.authorName.length == 0) info.authorName = DAIMSStr(DAIMSKVC(author, @"nickname"));
-        info.avatarURL = DAIMSExtractURL(DAIMSKVC(author, @"avatarLarger") ?: DAIMSKVC(author, @"avatarMedium") ?: DAIMSKVC(author, @"avatarThumb"));
+        for (NSString *avKey in @[@"avatarLarger", @"avatar300x300", @"avatarMedium", @"avatar168x168", @"avatarThumb", @"avatarURL"]) {
+            NSString *u = DAIMSExtractURL(DAIMSKVC(author, avKey));
+            if (u.length > 0) { info.avatarURL = u; break; }
+        }
     }
 
     // Collect ALL unique watermark-free candidate URLs + Multi-Quality options (H.264 MP4 first for 100% iOS Photos compatibility!)
@@ -1511,6 +1560,18 @@ didFinishDownloadingToURL:(NSURL *)location {
                 }
                 [liveVidLists addObject:lvCands];
             }
+        }
+    }
+    // 兼容抖音 41.x 新版单张实况照片（参考 huami1314/DYYY: video + animatedImageVideoInfo）
+    if (flatFirsts.count == 0 && videoObj && DAIMSKVC(aweme, @"animatedImageVideoInfo") != nil) {
+        NSMutableArray<NSString *> *coverCands = [NSMutableArray array];
+        DAIMSAppendURLsFromObj(DAIMSKVC(videoObj, @"originCover"), coverCands, NO);
+        DAIMSAppendURLsFromObj(DAIMSKVC(videoObj, @"coverURL"), coverCands, NO);
+        DAIMSAppendURLsFromObj(DAIMSKVC(videoObj, @"cover"), coverCands, NO);
+        if (coverCands.count > 0 && videoURLs.count > 0) {
+            [imgLists addObject:coverCands];
+            [flatFirsts addObject:coverCands.firstObject];
+            [liveVidLists addObject:videoURLs];
         }
     }
     info.albumImageCandidateLists = imgLists;

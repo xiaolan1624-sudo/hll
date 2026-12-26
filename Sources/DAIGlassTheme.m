@@ -41,39 +41,15 @@ static IMP DAIGlassPreviousTabBarIMP(NSMutableDictionary<NSString *, NSValue *> 
 #pragma mark - Native UIGlassEffect (iOS 26/27+) & Optical Blur Fallback
 
 static UIVisualEffect *DAIGlassCreateEffect(NSInteger materialStyle) {
-    Class glassCls = NSClassFromString(@"UIGlassEffect");
-    if (glassCls) {
-        @try {
-            SEL selStyle = NSSelectorFromString(@"effectWithStyle:");
-            if ([glassCls respondsToSelector:selStyle]) {
-                // style 0: Regular/Clear, 1: Soft/Clear variant
-                NSInteger st = (materialStyle == 0) ? 1 : 0;
-                id eff = ((id (*)(id, SEL, NSInteger))objc_msgSend)(glassCls, selStyle, st);
-                if ([eff isKindOfClass:[UIVisualEffect class]]) {
-                    SEL setInteractive = NSSelectorFromString(@"setInteractive:");
-                    if ([eff respondsToSelector:setInteractive]) {
-                        ((void (*)(id, SEL, BOOL))objc_msgSend)(eff, setInteractive, YES);
-                    }
-                    return (UIVisualEffect *)eff;
-                }
-            }
-            id eff = [[glassCls alloc] init];
-            if ([eff isKindOfClass:[UIVisualEffect class]]) {
-                return (UIVisualEffect *)eff;
-            }
-        } @catch (__unused NSException *e) {}
-    }
-
-    UIBlurEffectStyle blurStyle = UIBlurEffectStyleSystemUltraThinMaterialDark;
+    // 使用高可读系统深色磨砂材质，避免 iOS 26/27 纯透明 UIGlassEffect 导致底栏“消失”和文字透底看不清
+    UIBlurEffectStyle blurStyle = UIBlurEffectStyleSystemChromeMaterialDark;
     NSInteger appearance = [DAIConfig shared].glassAppearanceMode;
     if (appearance == 1) {
-        blurStyle = (materialStyle == 2) ? UIBlurEffectStyleSystemMaterialLight : UIBlurEffectStyleSystemUltraThinMaterialLight;
-    } else if (appearance == 2) {
-        blurStyle = (materialStyle == 2) ? UIBlurEffectStyleSystemMaterialDark : UIBlurEffectStyleSystemUltraThinMaterialDark;
+        blurStyle = (materialStyle == 2) ? UIBlurEffectStyleSystemMaterialLight : UIBlurEffectStyleSystemThinMaterialLight;
     } else {
-        blurStyle = (materialStyle == 0) ? UIBlurEffectStyleSystemUltraThinMaterial :
-                    (materialStyle == 1) ? UIBlurEffectStyleSystemThinMaterial :
-                                           UIBlurEffectStyleSystemChromeMaterial;
+        blurStyle = (materialStyle == 0) ? UIBlurEffectStyleSystemThickMaterialDark :
+                    (materialStyle == 1) ? UIBlurEffectStyleSystemMaterialDark :
+                                           UIBlurEffectStyleSystemChromeMaterialDark;
     }
     return [UIBlurEffect effectWithStyle:blurStyle];
 }
@@ -277,10 +253,10 @@ static void DAIGlassUpdateTabBarAppearance(UIView *bar) {
         glassView.frame = CGRectMake(12.0, pillY, w - 24.0, pillH);
         glassView.layer.cornerRadius = pillH * 0.5;
     }
-    CGFloat opacity = (CGFloat)MAX(0.15, MIN(0.95, cfg.glassOpacityLevel));
+    CGFloat opacity = (CGFloat)MAX(0.80, MIN(0.96, cfg.glassOpacityLevel));
     glassView.alpha = opacity;
-    bar.backgroundColor = [UIColor clearColor];
-    bar.opaque = NO;
+    // 保留清晰可见的深色磨砂胶囊，不再把底栏整个刷透明导致文字撞车
+    glassView.contentView.backgroundColor = [UIColor colorWithRed:0.07 green:0.08 blue:0.11 alpha:0.78];
 }
 
 static void DAI_Hook_GlassTabBarLayout(id self, SEL _cmd) {
@@ -767,10 +743,11 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
 
 + (UIVisualEffectView *)makeGlassEffectViewWithCornerRadius:(CGFloat)radius style:(NSInteger)materialStyle {
     UIVisualEffectView *ev = [[UIVisualEffectView alloc] initWithEffect:DAIGlassCreateEffect(materialStyle)];
+    ev.contentView.backgroundColor = [UIColor colorWithRed:0.085 green:0.095 blue:0.128 alpha:0.86];
     ev.layer.cornerRadius = radius;
     ev.layer.masksToBounds = YES;
-    ev.layer.borderWidth = 0.6;
-    ev.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.22].CGColor;
+    ev.layer.borderWidth = 0.8;
+    ev.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.20].CGColor;
     return ev;
 }
 
@@ -794,7 +771,8 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
     }
     gDAIGlassHooksInstalled = YES;
     NSInteger hooked = 0;
-    for (NSString *clsName in @[@"AWENormalModeTabBar", @"AWETabBar"]) {
+    NSArray<NSString *> *barClasses = NSClassFromString(@"AWENormalModeTabBar") ? @[@"AWENormalModeTabBar"] : @[@"AWETabBar"];
+    for (NSString *clsName in barClasses) {
         Class cls = NSClassFromString(clsName);
         if (!cls) continue;
         IMP prevLayout = DAISafeSwizzleAllowInherited(cls, @selector(layoutSubviews), NO, 'v', "", (IMP)DAI_Hook_GlassTabBarLayout);

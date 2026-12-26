@@ -1,53 +1,66 @@
 #import "DAITheme.h"
 #import "DAIConfig.h"
-#import <objc/message.h>
 
 static const NSInteger kDAIGlassBackdropTag = 0x51444E42; // 'QDNB'
+static NSString * const kDAIRemoteThemeColorsKey = @"dai_remote_active_theme_colors";
 
-static UIVisualEffect *DAIThemeBackdropEffect(void) {
-    Class glassCls = NSClassFromString(@"UIGlassEffect");
-    if (glassCls) {
-        @try {
-            SEL selStyle = NSSelectorFromString(@"effectWithStyle:");
-            if ([glassCls respondsToSelector:selStyle]) {
-                id eff = ((id (*)(id, SEL, NSInteger))objc_msgSend)(glassCls, selStyle, 0);
-                if ([eff isKindOfClass:[UIVisualEffect class]]) {
-                    return (UIVisualEffect *)eff;
-                }
-            }
-        } @catch (__unused NSException *e) {}
+static UIColor * _Nullable DAIColorFromHexString(NSString *hex) {
+    if (![hex isKindOfClass:[NSString class]]) return nil;
+    NSString *s = [[hex stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] uppercaseString];
+    if ([s hasPrefix:@"#"]) s = [s substringFromIndex:1];
+    if (s.length != 6 && s.length != 8) return nil;
+    unsigned long long val = 0;
+    if (![[NSScanner scannerWithString:s] scanHexLongLong:&val]) return nil;
+    if (s.length == 6) {
+        return [UIColor colorWithRed:((val >> 16) & 0xFF) / 255.0
+                               green:((val >> 8) & 0xFF) / 255.0
+                                blue:(val & 0xFF) / 255.0
+                               alpha:1.0];
     }
-    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
+    return [UIColor colorWithRed:((val >> 24) & 0xFF) / 255.0
+                           green:((val >> 16) & 0xFF) / 255.0
+                            blue:((val >> 8) & 0xFF) / 255.0
+                           alpha:(val & 0xFF) / 255.0];
+}
+
+static UIColor * _Nullable DAIRemoteThemeColorForKey(NSString *key) {
+    NSDictionary *dict = [[NSUserDefaults standardUserDefaults] dictionaryForKey:kDAIRemoteThemeColorsKey];
+    if (![dict isKindOfClass:[NSDictionary class]]) return nil;
+    return DAIColorFromHexString(dict[key]);
 }
 
 @implementation DAITheme
 
 + (UIColor *)canvasBg {
-    return [UIColor colorWithRed:0.055 green:0.063 blue:0.090 alpha:0.46];
+    UIColor *remote = DAIRemoteThemeColorForKey(@"background");
+    if (remote) return [remote colorWithAlphaComponent:0.90];
+    return [UIColor colorWithRed:0.067 green:0.075 blue:0.102 alpha:0.90];
 }
 
 + (UIColor *)cardBg {
-    return [UIColor colorWithWhite:1.0 alpha:0.10];
+    UIColor *remote = DAIRemoteThemeColorForKey(@"surface");
+    if (remote) return [remote colorWithAlphaComponent:0.92];
+    return [UIColor colorWithRed:0.125 green:0.135 blue:0.172 alpha:0.92];
 }
 
 + (UIColor *)cardHighlightBg {
-    return [UIColor colorWithWhite:1.0 alpha:0.19];
+    return [UIColor colorWithRed:0.185 green:0.198 blue:0.248 alpha:0.94];
 }
 
 + (UIColor *)cardBorder {
-    return [UIColor colorWithWhite:1.0 alpha:0.18];
+    return [UIColor colorWithWhite:1.0 alpha:0.16];
 }
 
 + (UIColor *)amberAccent {
-    return [UIColor colorWithRed:0.961 green:0.620 blue:0.043 alpha:1.0]; // #F59E0B
+    return DAIRemoteThemeColorForKey(@"accent") ?: [UIColor colorWithRed:0.961 green:0.620 blue:0.043 alpha:1.0];
 }
 
 + (UIColor *)amberSoftBg {
-    return [UIColor colorWithRed:0.961 green:0.620 blue:0.043 alpha:0.20];
+    return [[self amberAccent] colorWithAlphaComponent:0.20];
 }
 
 + (UIColor *)amberLightText {
-    return [UIColor colorWithRed:0.988 green:0.847 blue:0.360 alpha:1.0]; // #FCD34D
+    return [UIColor colorWithRed:0.988 green:0.847 blue:0.360 alpha:1.0];
 }
 
 + (UIColor *)primaryText {
@@ -55,7 +68,7 @@ static UIVisualEffect *DAIThemeBackdropEffect(void) {
 }
 
 + (UIColor *)secondaryText {
-    return [UIColor colorWithRed:0.780 green:0.825 blue:0.890 alpha:0.88];
+    return [UIColor colorWithRed:0.760 green:0.805 blue:0.870 alpha:0.92];
 }
 
 + (UIColor *)emeraldAccent {
@@ -68,7 +81,12 @@ static UIVisualEffect *DAIThemeBackdropEffect(void) {
 
 + (void)attachGlassBackdropToView:(UIView *)container {
     if (!container) return;
-    if ([container viewWithTag:kDAIGlassBackdropTag]) return;
+    UIView *existing = [container viewWithTag:kDAIGlassBackdropTag];
+    if (existing) {
+        UIView *veil = [existing viewWithTag:kDAIGlassBackdropTag + 1];
+        if (veil) veil.backgroundColor = [self canvasBg];
+        return;
+    }
 
     UIView *wrap = [[UIView alloc] initWithFrame:container.bounds];
     wrap.tag = kDAIGlassBackdropTag;
@@ -76,14 +94,16 @@ static UIVisualEffect *DAIThemeBackdropEffect(void) {
     wrap.userInteractionEnabled = NO;
     wrap.backgroundColor = [UIColor clearColor];
 
-    UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:DAIThemeBackdropEffect()];
+    // 采用高可读深色磨砂材质 + 90% 深炭衬底，确保文字在任何背景上都清晰锐利
+    UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterialDark]];
     blur.frame = wrap.bounds;
     blur.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [wrap addSubview:blur];
 
     UIView *tintVeil = [[UIView alloc] initWithFrame:wrap.bounds];
+    tintVeil.tag = kDAIGlassBackdropTag + 1;
     tintVeil.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    tintVeil.backgroundColor = [UIColor colorWithRed:0.045 green:0.055 blue:0.085 alpha:0.56];
+    tintVeil.backgroundColor = [self canvasBg];
     [wrap addSubview:tintVeil];
 
     [container insertSubview:wrap atIndex:0];
@@ -96,10 +116,9 @@ static UIVisualEffect *DAIThemeBackdropEffect(void) {
     [self attachGlassBackdropToView:nav.view];
 
     UINavigationBarAppearance *app = [[UINavigationBarAppearance alloc] init];
-    [app configureWithTransparentBackground];
-    app.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
-    app.backgroundColor = [UIColor colorWithRed:0.06 green:0.07 blue:0.10 alpha:0.30];
-    app.shadowColor = [UIColor colorWithWhite:1.0 alpha:0.12];
+    [app configureWithOpaqueBackground];
+    app.backgroundColor = [UIColor colorWithRed:0.075 green:0.082 blue:0.110 alpha:0.94];
+    app.shadowColor = [UIColor colorWithWhite:1.0 alpha:0.10];
     app.titleTextAttributes = @{
         NSForegroundColorAttributeName: [self primaryText],
         NSFontAttributeName: [UIFont boldSystemFontOfSize:17.0]
@@ -129,7 +148,7 @@ static UIVisualEffect *DAIThemeBackdropEffect(void) {
     if (!tableView) return;
     tableView.backgroundColor = [UIColor clearColor];
     tableView.backgroundView = nil;
-    tableView.separatorColor = [UIColor colorWithWhite:1.0 alpha:0.12];
+    tableView.separatorColor = [UIColor colorWithWhite:1.0 alpha:0.10];
     tableView.tintColor = [self amberAccent];
 }
 
@@ -191,7 +210,7 @@ static UIVisualEffect *DAIThemeBackdropEffect(void) {
     [card addSubview:titleLbl];
 
     UILabel *badge = [[UILabel alloc] init];
-    badge.text = [NSString stringWithFormat:@" %@ · 液态版 ", versionText ?: @"v1.0.1"];
+    badge.text = [NSString stringWithFormat:@" %@ ", versionText ?: @"v1.0.2"];
     badge.font = [UIFont boldSystemFontOfSize:11.0];
     badge.textColor = [self amberLightText];
     badge.backgroundColor = [self amberSoftBg];
@@ -205,12 +224,12 @@ static UIVisualEffect *DAIThemeBackdropEffect(void) {
 
     UILabel *subLbl = [[UILabel alloc] initWithFrame:CGRectMake(30.0, 46.0, cardW - 44.0, 18.0)];
     subLbl.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    subLbl.text = @"全域液态玻璃半透明界面 · 适配抖音 41.6.0 · 零越狱依赖";
+    subLbl.text = @"高对比深色磨砂面板 · 适配抖音 41.6.0 · 零越狱依赖";
     subLbl.font = [UIFont systemFontOfSize:11.8];
     subLbl.textColor = [self secondaryText];
     [card addSubview:subLbl];
 
-    NSArray<NSString *> *usePills = (pills.count > 0) ? pills : @[@"液态玻璃", @"无水印下载", @"防撤回", @"伪装主页"];
+    NSArray<NSString *> *usePills = (pills.count > 0) ? pills : @[@"无水印下载", @"云端主题", @"防撤回", @"伪装主页"];
     CGFloat px = 30.0;
     for (NSString *p in usePills) {
         UILabel *pl = [[UILabel alloc] init];

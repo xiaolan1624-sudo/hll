@@ -25,6 +25,7 @@
 #import "DAITopBarCleaner.h"
 #import "DAICacheCleaner.h"
 #import "DAIUpdateChecker.h"
+#import "DAIServerClient.h"
 #import "DAIGlassTheme.h"
 
 static UIColor *DAIAccentTeal(void) {
@@ -1071,7 +1072,7 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
     if (section == 0) return @"纯本机 UI 娱乐渲染模拟，绝不修改服务器真实资料，不影响真实点赞、关注、评论与私信。重启抖音默认持续保持伪装，仅在「我」主页主动下拉刷新或点击下方「立即退出伪装」时恢复原主页。";
     return nil;
 }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section == 0 ? 4 : 2; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section == 0 ? 4 : 3; }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     DAIConfig *cfg = [DAIConfig shared];
     if (indexPath.section == 0) {
@@ -1106,6 +1107,15 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
     }
     if (indexPath.row == 0) {
         UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+        c.textLabel.text = @"🔗 粘贴抖音主页分享链接一键导入克隆";
+        c.textLabel.textColor = [DAITheme emeraldAccent];
+        c.detailTextLabel.text = @"直接粘贴对方主页分享口令/链接或 UID，自动解析克隆";
+        c.detailTextLabel.textColor = [DAITheme secondaryText];
+        c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        return c;
+    }
+    if (indexPath.row == 1) {
+        UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
         c.textLabel.text = @"编辑伪装主页资料（头像 / 昵称 / 粉丝 / 获赞）";
         c.textLabel.textColor = DAIAccentTeal();
         NSString *cur = [DAIJokerProfile activeTargetSummary];
@@ -1137,6 +1147,11 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section != 1) return;
     if (indexPath.row == 0) {
+        __weak typeof(self) weakSelf = self;
+        [DAIJokerProfile promptShareLinkCloneFromViewController:self onCloned:^{
+            [weakSelf.tableView reloadData];
+        }];
+    } else if (indexPath.row == 1) {
         __weak typeof(self) weakSelf = self;
         [DAIJokerProfile promptTargetInputFromViewController:self onActivated:^{
             [weakSelf.tableView reloadData];
@@ -1587,7 +1602,16 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
     self.title = @"更新日志";
     self.releases = @[
         @{
-            @"version": @"v1.0.1 · 全都能抖音助手 首发全功能液态玻璃版",
+            @"version": @"v1.0.2 · 清晰度与下载大修 + 对接国内云端服务器",
+            @"body": @"• 【修复 · 弹窗与悬浮窗太透明】：启动须知弹窗、无水印下载卡片与设置面板全面升级为 92%~94% 高对比深色磨砂底，彻底解决文字透底看不清\n"
+                     @"• 【修复 · 无水印保存失败】：参考开源 DYYY 41.6 方案改用原生网络会话 + ImageIO 解码兼容抖音 WebP/HEIC 图集与新版实况照片，修复头像提取并自动隐藏无资源按钮\n"
+                     @"• 【修复 · 小程序跳广告只生效一次】：改用短冷却防抖并在关闭广告后重置标记，连续多次开广告均可稳定秒过\n"
+                     @"• 【修复 · 直播间无文字 & 主页下拉异常】：收紧直播挂件隐藏白名单绝不误伤公屏聊天；去掉主页强刷干扰并新增「粘贴主页分享链接一键导入克隆」\n"
+                     @"• 【修复 · 底栏消失】：底栏药丸改用高对比深色磨砂胶囊，不再把底栏刷隐形\n"
+                     @"• 【新增 · 国内云端服务】：正式接入服务器更新下发（含 SHA-256 校验）、作者公告弹窗与云端主题热切换"
+        },
+        @{
+            @"version": @"v1.0.1 · 全都能抖音助手 首发全功能版",
             @"body": @"• 【视觉重构】：全系一、二级设置页统一升级为液态玻璃半透明材质，顶部常驻全局搜索，底部悬浮 4 分栏导航（播放外观 / 媒体下载 / 社交互动 / 工具关于）\n"
                      @"• 【关注解锁与频道】：接入关注作者 @TOPgghY 真机检测解锁门禁；留言反馈与版本公告统一迁至官方 TG 频道（国内更新服务器预留接口，待配置）\n"
                      @"• 【无水印媒体与评论保存】：修复抖音 41.6.0 长按菜单挂载，补齐点击原生「保存本地」拦截转无水印；新增视频多画质切换、图集网格多选、实况 LivePhoto 保存，以及评论区图片/表情包长按无水印保存（支持动图）\n"
@@ -2161,7 +2185,15 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
                                       [DAIDiagnosticLog recordEvent:(on ? @"快捷悬浮球已开启" : @"快捷悬浮球已关闭")];
                                   }]];
 
-    [items addObject:[self makeItemTab:0 id:@"glass_theme" title:@"琉璃液态主题"
+    [items addObject:[self makeItemTab:0 id:@"remote_themes" title:@"云端主题与配色（热更新）"
+                              keywords:@"云端 主题 皮肤 配色 热更新 服务器"
+                                  icon:@"paintpalette.fill" tint:[DAITheme emeraldAccent]
+                              subtitle:^NSString *{ return [DAIServerClient activeThemeSummaryText]; }
+                                   tap:^(UIViewController *host) {
+                                       [host.navigationController pushViewController:[DAIServerClient createRemoteThemesViewController] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:0 id:@"glass_theme" title:@"底栏外观与磨砂调节"
                               keywords:@"玻璃 液态 磨砂 透明 底栏 药丸 主题 外观"
                                   icon:@"sparkles.rectangle.stack.fill" tint:[UIColor systemTealColor]
                               subtitle:^NSString *{ return [DAIGlassTheme summaryTextForCurrentConfig]; }
@@ -2383,6 +2415,23 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
                               }
                                    tap:^(UIViewController *host) {
                                        [host.navigationController pushViewController:[[DAIAIHubSettingsViewController alloc] init] animated:YES];
+                                   }]];
+
+    [items addObject:[self makeItemTab:3 id:@"server_notice" title:@"作者最新公告与检查更新"
+                              keywords:@"公告 更新 服务器 提示 新版本"
+                                  icon:@"megaphone.fill" tint:[DAITheme amberAccent]
+                              subtitle:^NSString *{ return @"拉取国内服务器最新作者公告与版本更新"; }
+                                   tap:^(UIViewController *host) {
+                                       UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"服务器同步" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+                                       [sheet addAction:[UIAlertAction actionWithTitle:@"📢 查看作者最新公告" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+                                           [DAIServerClient fetchConfigAndShowAnnouncementIfNeeded:YES fromViewController:host];
+                                       }]];
+                                       [sheet addAction:[UIAlertAction actionWithTitle:@"⬇️ 检查插件新版本" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+                                           [DAIServerClient checkUpdateManuallyFromViewController:host completion:nil];
+                                       }]];
+                                       [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+                                       sheet.popoverPresentationController.sourceView = host.view;
+                                       [host presentViewController:sheet animated:YES completion:nil];
                                    }]];
 
     [items addObject:[self makeItemTab:3 id:@"config_backup" title:@"配置导入与导出备份（JSON）"

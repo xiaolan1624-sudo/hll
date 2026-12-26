@@ -4,7 +4,7 @@ TARGET := iphone:clang:latest:14.0
 
 include $(THEOS)/makefiles/common.mk
 
-DAI_VERSION := 1.0.1
+DAI_VERSION := 1.0.2
 DAI_BUILD_TIME := $(shell TZ=Asia/Shanghai date '+%Y-%m-%d_%H:%M')
 
 TWEAK_NAME = HJJHelper
@@ -41,12 +41,13 @@ HJJHelper_FILES = Tweak.xm \
 	Sources/DAIMiniAppAdSkip.m \
 	Sources/DAITopBarCleaner.m \
 	Sources/DAICacheCleaner.m \
+	Sources/DAIServerClient.m \
 	Sources/DAIUpdateChecker.m
 
 HJJHelper_CFLAGS = -fobjc-arc -ISources -Wno-deprecated-declarations \
 	-DDAI_VERSION=\"$(DAI_VERSION)\" \
 	-DDAI_BUILD_TIME=\"$(DAI_BUILD_TIME)\"
-HJJHelper_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore CoreText AVFoundation Photos Security MediaPlayer
+HJJHelper_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore CoreText AVFoundation Photos Security MediaPlayer ImageIO
 HJJHelper_LIBRARIES = sqlite3
 
 include $(THEOS_MAKE_PATH)/tweak.mk

@@ -1,7 +1,7 @@
 #import "DAINoticeView.h"
 #import "DAIConfig.h"
 #import "DAITheme.h"
-#import "DAIGlassTheme.h"
+#import "DAIVideoExtractor.h"
 
 @interface DAINoticeView ()
 @property (nonatomic, strong) UIView *cardView;
@@ -13,10 +13,31 @@
 
 static BOOL gNoticeShowing = NO;
 
+static BOOL DAINoticeDouyinHasBlockingDialog(UIWindow *win) {
+    UIViewController *top = [DAIVideoExtractor topMostViewController];
+    if (!top) return NO;
+    if ([top isKindOfClass:[UIAlertController class]]) return YES;
+    NSString *cls = NSStringFromClass([top class]).lowercaseString;
+    if ([cls containsString:@"privacy"] || [cls containsString:@"agreement"] || [cls containsString:@"policy"] || [cls containsString:@"guide"]) {
+        return YES;
+    }
+    return NO;
+}
+
 + (void)showFirstLaunchNoticeIfNeededInWindow:(UIWindow *)window {
     if (!window) return;
     if ([DAIConfig shared].hasAcceptedNotice) return;
     if (gNoticeShowing) return;
+    if (DAINoticeDouyinHasBlockingDialog(window)) {
+        // 避开抖音首次启动的白色隐私保护弹窗，避免两层字叠加
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIWindow *w = [DAIVideoExtractor activeKeyWindow];
+            if (w && ![DAIConfig shared].hasAcceptedNotice && !gNoticeShowing) {
+                [self showInWindow:w fromSettings:NO onDismiss:nil];
+            }
+        });
+        return;
+    }
     [self showInWindow:window fromSettings:NO onDismiss:nil];
 }
 
@@ -43,19 +64,24 @@ static BOOL gNoticeShowing = NO;
 
 - (instancetype)initWithFrame:(CGRect)frame fromSettings:(BOOL)fromSettings {
     if (self = [super initWithFrame:frame]) {
-        self.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.52];
+        self.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.74];
         [self buildUIWithFromSettings:fromSettings];
     }
     return self;
 }
 
 - (void)buildUIWithFromSettings:(BOOL)fromSettings {
-    UIVisualEffectView *card = [DAIGlassTheme makeGlassEffectViewWithCornerRadius:24.0 style:0];
+    // 使用 94% 不透明深炭底板 + 细亮边，彻底杜绝底图文字透出影响阅读
+    UIView *card = [[UIView alloc] init];
     card.translatesAutoresizingMaskIntoConstraints = NO;
+    card.backgroundColor = [UIColor colorWithRed:0.095 green:0.105 blue:0.138 alpha:0.95];
+    card.layer.cornerRadius = 22.0;
+    card.layer.borderWidth = 1.0;
+    card.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
     card.layer.shadowColor = [UIColor blackColor].CGColor;
-    card.layer.shadowOpacity = 0.36;
-    card.layer.shadowRadius = 22.0;
-    card.layer.shadowOffset = CGSizeMake(0, 10);
+    card.layer.shadowOpacity = 0.55;
+    card.layer.shadowRadius = 24.0;
+    card.layer.shadowOffset = CGSizeMake(0, 12);
     self.cardView = card;
     [self addSubview:card];
 
@@ -64,7 +90,7 @@ static BOOL gNoticeShowing = NO;
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 12.0;
     stack.alignment = UIStackViewAlignmentFill;
-    [card.contentView addSubview:stack];
+    [card addSubview:stack];
 
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.text = @"使用须知";
@@ -90,14 +116,14 @@ static BOOL gNoticeShowing = NO;
 
     UILabel *body1 = [self bodyLabelWithText:
         @"1. 所有配置、密钥（Keychain 加密）、私信撤回 SQLite 归档均仅保存在本机，不上传任何账号或隐私数据；\n"
-        @"2. 已重点适配抖音 41.6.0 与 iOS 26/27 液态玻璃界面，如遇个别功能未命中可在「工具关于 → 运行日志」一键复制反馈；\n"
+        @"2. 已适配抖音 41.6.0，若个别功能异常可在「工具关于 → 运行日志」一键复制反馈；\n"
         @"3. 使用本插件产生的任何平台风控或纠纷由使用者本人自行承担。"];
     [stack addArrangedSubview:body1];
     [stack setCustomSpacing:14.0 afterView:body1];
 
     UIButton *tgBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     tgBtn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    NSAttributedString *tgAttr = [[NSAttributedString alloc] initWithString:@"📣 加入 TG 反馈与更新频道（点击跳转并复制链接）" attributes:@{
+    NSAttributedString *tgAttr = [[NSAttributedString alloc] initWithString:@"📣 加入官方 TG 反馈与更新频道（点此跳转并复制）" attributes:@{
         NSFontAttributeName: [UIFont systemFontOfSize:13.8 weight:UIFontWeightSemibold],
         NSForegroundColorAttributeName: [DAITheme emeraldAccent],
         NSUnderlineStyleAttributeName: @(NSUnderlineStyleSingle)
@@ -134,20 +160,20 @@ static BOOL gNoticeShowing = NO;
         [card.widthAnchor constraintEqualToAnchor:self.widthAnchor multiplier:0.86],
         [card.widthAnchor constraintLessThanOrEqualToConstant:360.0],
 
-        [stack.topAnchor constraintEqualToAnchor:card.contentView.topAnchor constant:24.0],
-        [stack.leadingAnchor constraintEqualToAnchor:card.contentView.leadingAnchor constant:20.0],
-        [stack.trailingAnchor constraintEqualToAnchor:card.contentView.trailingAnchor constant:-20.0],
-        [stack.bottomAnchor constraintEqualToAnchor:card.contentView.bottomAnchor constant:-20.0]
+        [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:24.0],
+        [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20.0],
+        [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-20.0],
+        [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-20.0]
     ]];
 }
 
 - (UILabel *)bodyLabelWithText:(NSString *)text {
     UILabel *label = [[UILabel alloc] init];
     NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
-    ps.lineSpacing = 4.0;
+    ps.lineSpacing = 4.5;
     label.attributedText = [[NSAttributedString alloc] initWithString:text attributes:@{
-        NSFontAttributeName: [UIFont systemFontOfSize:13.6],
-        NSForegroundColorAttributeName: [UIColor colorWithWhite:0.88 alpha:0.92],
+        NSFontAttributeName: [UIFont systemFontOfSize:13.8],
+        NSForegroundColorAttributeName: [UIColor colorWithWhite:0.93 alpha:1.0],
         NSParagraphStyleAttributeName: ps
     }];
     label.numberOfLines = 0;

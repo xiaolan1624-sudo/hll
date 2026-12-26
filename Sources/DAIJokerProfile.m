@@ -22,6 +22,9 @@ static NSString *gCachedJokerCoverPath = nil;
 static NSString *gCapturedSelfUID = nil;
 static __weak id gCapturedSelfUserObj = nil;
 static NSHashTable<UIView *> *gDAICloneButtons = nil;
+static NSString *gPendingAutoCloneUID = nil;
+static NSString *gPendingAutoCloneSecUID = nil;
+static CFAbsoluteTime gPendingAutoCloneExpireAt = 0;
 
 static id DAIJKVC(id obj, NSString *key) {
     if (!obj || key.length == 0) return nil;
@@ -153,9 +156,14 @@ static NSNumber *DAIJNumberOverride(NSString *jokerKey, NSString *customStatsTex
 
 #pragma mark - AWEUserModel Getters Hooks
 
+static void DAIJCheckPendingAutoCloneForUser(id userObj);
+
 static id DAIJ_Hook_Nickname(id self, SEL _cmd) {
     IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
     id origVal = orig ? ((id (*)(id, SEL))orig)(self, _cmd) : nil;
+    if (gPendingAutoCloneUID.length > 0 || gPendingAutoCloneSecUID.length > 0) {
+        DAIJCheckPendingAutoCloneForUser(self);
+    }
     if (DAIJHasAnyOverrideEnabled() && DAIJIsSelfUser(self)) {
         NSString *v = DAIJStringOverride(@"nickname");
         if (v) return v;
@@ -394,18 +402,77 @@ static void DAIJCloneProfileFromUserModel(id targetUser) {
     DAIJShowCloneToast([NSString stringWithFormat:@"✦ 已克隆「%@」主页，切回「我」查看", nick.length > 0 ? nick : @"该用户"]);
 }
 
+static void DAIJCheckPendingAutoCloneForUser(id userObj) {
+    if (!userObj) return;
+    if (CFAbsoluteTimeGetCurrent() > gPendingAutoCloneExpireAt) {
+        gPendingAutoCloneUID = nil;
+        gPendingAutoCloneSecUID = nil;
+        return;
+    }
+    NSString *uUID = [DAIJKVC(userObj, @"userID") description] ?: [DAIJKVC(userObj, @"uid") description];
+    NSString *uSec = [DAIJKVC(userObj, @"secUid") description] ?: [DAIJKVC(userObj, @"sec_uid") description];
+    BOOL hit = NO;
+    if (gPendingAutoCloneUID.length > 2 && uUID.length > 2 && [uUID isEqualToString:gPendingAutoCloneUID]) hit = YES;
+    if (!hit && gPendingAutoCloneSecUID.length > 8 && uSec.length > 8 && [uSec isEqualToString:gPendingAutoCloneSecUID]) hit = YES;
+    if (hit) {
+        gPendingAutoCloneUID = nil;
+        gPendingAutoCloneSecUID = nil;
+        gPendingAutoCloneExpireAt = 0;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            DAIJCloneProfileFromUserModel(userObj);
+        });
+    }
+}
+
+static id DAIJExtractUserFromObjectShallow(id obj) {
+    if (!obj) return nil;
+    Class userCls = NSClassFromString(@"AWEUserModel");
+    if (userCls && [obj isKindOfClass:userCls]) return obj;
+    for (NSString *k in @[@"user", @"userModel", @"targetUser", @"currentUser", @"profileUser", @"author"]) {
+        id cand = DAIJKVC(obj, k);
+        if (cand && (!userCls || [cand isKindOfClass:userCls] || [cand respondsToSelector:NSSelectorFromString(@"nickname")])) {
+            return cand;
+        }
+    }
+    return nil;
+}
+
 static id DAIJExtractUserFromProfileVC(UIViewController *vc) {
     if (!vc) return nil;
-    for (NSString *k in @[@"user", @"userModel", @"targetUser", @"currentUser", @"profileUser", @"author"]) {
-        id cand = DAIJKVC(vc, k);
-        if (cand) return cand;
-    }
-    for (NSString *ctxKey in @[@"context", @"headerContext", @"viewModel", @"dataController"]) {
+    id found = DAIJExtractUserFromObjectShallow(vc);
+    if (found) return found;
+
+    for (NSString *ctxKey in @[@"context", @"headerContext", @"viewModel", @"dataController", @"profileContext", @"userContext"]) {
         id ctx = DAIJKVC(vc, ctxKey);
-        if (!ctx) continue;
-        for (NSString *k in @[@"user", @"userModel", @"targetUser", @"currentUser", @"profileUser", @"author"]) {
-            id cand = DAIJKVC(ctx, k);
-            if (cand) return cand;
+        found = DAIJExtractUserFromObjectShallow(ctx);
+        if (found) return found;
+    }
+
+    // 扫描直接子控制器与实例变量，适配抖音 41.6.0 AWEUserHomeViewControllerV2 容器结构
+    for (UIViewController *child in vc.childViewControllers) {
+        found = DAIJExtractUserFromObjectShallow(child);
+        if (found) return found;
+    }
+
+    Class userCls = NSClassFromString(@"AWEUserModel");
+    if (userCls) {
+        Class c = [vc class];
+        for (int hop = 0; hop < 3 && c; hop++) {
+            NSString *cn = NSStringFromClass(c);
+            if (![cn hasPrefix:@"AWE"]) break;
+            unsigned int count = 0;
+            Ivar *ivars = class_copyIvarList(c, &count);
+            for (unsigned int i = 0; i < count; i++) {
+                const char *t = ivar_getTypeEncoding(ivars[i]);
+                if (!t || t[0] != '@') continue;
+                id ivVal = object_getIvar(vc, ivars[i]);
+                if (ivVal && [ivVal isKindOfClass:userCls]) {
+                    free(ivars);
+                    return ivVal;
+                }
+            }
+            if (ivars) free(ivars);
+            c = class_getSuperclass(c);
         }
     }
     return nil;
@@ -451,14 +518,13 @@ static void DAIJUpdateCloneButtonOnProfileVC(UIViewController *vc, id foundUser)
         btn.tag = kDAIJokerCloneBtnTag;
         btn.layer.cornerRadius = 15.0;
         btn.layer.masksToBounds = YES;
-        btn.layer.borderWidth = 0.7;
+        btn.layer.borderWidth = 0.8;
         btn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.28].CGColor;
-        btn.backgroundColor = [UIColor colorWithRed:0.08 green:0.09 blue:0.13 alpha:0.55];
+        btn.backgroundColor = [UIColor colorWithRed:0.08 green:0.09 blue:0.13 alpha:0.86];
         [btn setTitle:@"✦ 克隆主页" forState:UIControlStateNormal];
         [btn setTitleColor:[DAITheme amberLightText] forState:UIControlStateNormal];
         btn.titleLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightBold];
         [btn addTarget:[DAIJokerCloneButtonHandler shared] action:@selector(cloneButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
-        [DAIGlassTheme applyGlassSurfaceToView:btn cornerRadius:15.0];
         [vc.view addSubview:btn];
         if (!gDAICloneButtons) gDAICloneButtons = [NSHashTable weakObjectsHashTable];
         [gDAICloneButtons addObject:btn];
@@ -471,8 +537,7 @@ static void DAIJUpdateCloneButtonOnProfileVC(UIViewController *vc, id foundUser)
     CGFloat safeTop = vc.view.safeAreaInsets.top;
     if (safeTop < 20.0) safeTop = 44.0;
     CGFloat bx = MAX(12.0, vc.view.bounds.size.width - w - 14.0);
-    // 稳居主页背景图右上角（导航栏图标下方，绝不遮挡原生返回/菜单按钮）
-    CGFloat by = safeTop + 52.0;
+    CGFloat by = safeTop + 56.0;
     btn.frame = CGRectMake(bx, by, w, h);
     [vc.view bringSubviewToFront:btn];
 }
@@ -481,6 +546,8 @@ static void DAIJCaptureSelfFromProfileVC(UIViewController *vc) {
     if (!vc) return;
     id foundUser = DAIJExtractUserFromProfileVC(vc);
     if (!foundUser) return;
+
+    DAIJCheckPendingAutoCloneForUser(foundUser);
 
     NSString *clsName = NSStringFromClass([vc class]);
     BOOL isSelfProfile = [clsName containsString:@"MyProfile"] || DAIJIsSelfUser(foundUser);
@@ -493,23 +560,7 @@ static void DAIJCaptureSelfFromProfileVC(UIViewController *vc) {
                 break;
             }
         }
-        // 触发 41.6.0 主页 Header 重新读取已替换的 AWEUserModel getter
-        if (DAIJHasAnyOverrideEnabled()) {
-            for (NSString *reloadSel in @[@"updateHeaderWithUser:", @"configWithUser:", @"refreshHeaderWithUser:"]) {
-                SEL s = NSSelectorFromString(reloadSel);
-                if ([vc respondsToSelector:s]) {
-                    @try { ((void (*)(id, SEL, id))objc_msgSend)(vc, s, foundUser); } @catch (__unused NSException *e) {}
-                    break;
-                }
-            }
-            for (NSString *simpleReload in @[@"reloadData", @"refreshHeader", @"updateUI"]) {
-                SEL s = NSSelectorFromString(simpleReload);
-                if ([vc respondsToSelector:s]) {
-                    @try { ((void (*)(id, SEL))objc_msgSend)(vc, s); } @catch (__unused NSException *e) {}
-                    break;
-                }
-            }
-        }
+        // 不再强行触发 reloadData/refreshHeader，彻底避免主页下拉刷新背景图拉伸错位！
     }
     DAIJUpdateCloneButtonOnProfileVC(vc, foundUser);
 }
@@ -520,24 +571,11 @@ static void DAIJ_Hook_MyProfileViewWillAppear(id self, SEL _cmd, BOOL animated) 
     if ([self isKindOfClass:[UIViewController class]]) {
         UIViewController *vc = (UIViewController *)self;
         DAIJCaptureSelfFromProfileVC(vc);
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            DAIJCaptureSelfFromProfileVC(vc);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.75 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (vc.isViewLoaded && vc.view.window) {
+                DAIJCaptureSelfFromProfileVC(vc);
+            }
         });
-    }
-}
-
-static void DAIJ_Hook_ProfileLayoutSubviews(id self, SEL _cmd) {
-    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
-    if (orig) ((void (*)(id, SEL))orig)(self, _cmd);
-    if ([self isKindOfClass:[UIViewController class]]) {
-        UIViewController *vc = (UIViewController *)self;
-        UIView *btn = [vc.view viewWithTag:kDAIJokerCloneBtnTag];
-        if (btn && !btn.hidden) {
-            CGFloat safeTop = vc.view.safeAreaInsets.top;
-            if (safeTop < 20.0) safeTop = 44.0;
-            btn.frame = CGRectMake(MAX(12.0, vc.view.bounds.size.width - 100.0), safeTop + 52.0, 86.0, 30.0);
-            [vc.view bringSubviewToFront:btn];
-        }
     }
 }
 
@@ -758,9 +796,6 @@ static void DAIJ_Hook_ProfileLayoutSubviews(id self, SEL _cmd) {
         if (DAISafeSwizzleAllowInherited(vcCls, @selector(viewWillAppear:), NO, 'v', "B", (IMP)DAIJ_Hook_MyProfileViewWillAppear)) {
             vcHooked++;
         }
-        if (DAISafeSwizzleAllowInherited(vcCls, @selector(viewDidLayoutSubviews), NO, 'v', "", (IMP)DAIJ_Hook_ProfileLayoutSubviews)) {
-            vcHooked++;
-        }
     }
 
     BOOL hasUID = (DAIJResolveCurrentLoginUID().length > 2);
@@ -816,6 +851,120 @@ static void DAIJ_Hook_ProfileLayoutSubviews(id self, SEL _cmd) {
         [presenter presentViewController:nav animated:YES completion:nil];
     }
     if (onActivated) onActivated();
+}
+
+static void DAIJOpenProfileAndAutoClone(UIViewController *presenter, NSString * _Nullable uid, NSString * _Nullable secUid) {
+    if (uid.length == 0 && secUid.length == 0) {
+        DAIJShowCloneToast(@"未从链接中解析出有效用户 ID");
+        return;
+    }
+    gPendingAutoCloneUID = [uid copy];
+    gPendingAutoCloneSecUID = [secUid copy];
+    gPendingAutoCloneExpireAt = CFAbsoluteTimeGetCurrent() + 20.0;
+
+    NSString *scheme = nil;
+    if (uid.length > 0 && secUid.length > 0) {
+        scheme = [NSString stringWithFormat:@"snssdk1128://user/profile/%@?sec_uid=%@", uid, secUid];
+    } else if (uid.length > 0) {
+        scheme = [NSString stringWithFormat:@"snssdk1128://user/profile/%@", uid];
+    } else {
+        scheme = [NSString stringWithFormat:@"snssdk1128://user/profile?sec_uid=%@", secUid];
+    }
+
+    void (^jump)(void) = ^{
+        Class routerCls = NSClassFromString(@"AWERouter");
+        SEL sTransfer = NSSelectorFromString(@"transferToURLString:");
+        if (routerCls && [routerCls respondsToSelector:sTransfer]) {
+            @try {
+                BOOL ok = ((BOOL (*)(id, SEL, id))objc_msgSend)(routerCls, sTransfer, scheme);
+                if (ok) {
+                    DAIJShowCloneToast(@"正在打开对方主页并自动克隆…");
+                    return;
+                }
+            } @catch (__unused NSException *e) {}
+        }
+        NSURL *u = [NSURL URLWithString:scheme];
+        if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+    };
+
+    if (presenter.presentingViewController) {
+        [presenter dismissViewControllerAnimated:YES completion:^{
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), jump);
+        }];
+    } else {
+        jump();
+    }
+}
+
++ (void)promptShareLinkCloneFromViewController:(UIViewController *)presenter onCloned:(nullable void (^)(void))onCloned {
+    if (!presenter) return;
+    UIAlertController *al = [UIAlertController alertControllerWithTitle:@"粘贴主页链接一键克隆"
+                                                                message:@"支持直接粘贴抖音分享口令（含 https://v.douyin.com/... 链接）或对方纯数字 UID，解析后将自动跳转并克隆该主页资料。"
+                                                         preferredStyle:UIAlertControllerStyleAlert];
+    [al addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.placeholder = @"粘贴抖音主页分享链接或 UID";
+        NSString *clip = [UIPasteboard generalPasteboard].string ?: @"";
+        if ([clip containsString:@"douyin.com"]) {
+            tf.text = clip;
+        }
+        tf.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    [al addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [al addAction:[UIAlertAction actionWithTitle:@"立即解析并克隆" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+        NSString *raw = [al.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+        if (raw.length == 0) return;
+
+        // 1. 纯数字 UID 直接走站内自动克隆
+        NSCharacterSet *nonDigits = [[NSCharacterSet decimalDigitCharacterSet] invertedSet];
+        if ([raw rangeOfCharacterFromSet:nonDigits].location == NSNotFound && raw.length >= 6) {
+            DAIJOpenProfileAndAutoClone(presenter, raw, nil);
+            if (onCloned) onCloned();
+            return;
+        }
+
+        // 2. 从分享文案中提取 URL
+        NSString *extractedURL = nil;
+        NSDataDetector *det = [NSDataDetector dataDetectorWithTypes:NSTextCheckingTypeLink error:nil];
+        NSTextCheckingResult *m = [det firstMatchInString:raw options:0 range:NSMakeRange(0, raw.length)];
+        if (m.URL) extractedURL = m.URL.absoluteString;
+        if (extractedURL.length == 0) {
+            DAIJShowCloneToast(@"未在输入内容中找到有效的抖音主页链接");
+            return;
+        }
+
+        // 解析分享短链重定向，提取 sec_uid 与 social_author_id
+        NSURL *url = [NSURL URLWithString:extractedURL];
+        NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration defaultSessionConfiguration];
+        cfg.timeoutIntervalForRequest = 10.0;
+        NSURLSession *sess = [NSURLSession sessionWithConfiguration:cfg];
+        NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+        req.HTTPMethod = @"GET";
+        [req setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" forHTTPHeaderField:@"User-Agent"];
+        [[sess dataTaskWithRequest:req completionHandler:^(__unused NSData *data, NSURLResponse *resp, __unused NSError *err) {
+            [sess finishTasksAndInvalidate];
+            NSString *finalURL = resp.URL.absoluteString ?: extractedURL;
+            NSString *secUid = nil;
+            NSString *uid = nil;
+
+            NSRegularExpression *reSec = [NSRegularExpression regularExpressionWithPattern:@"(?:share/user/|sec_uid=)([A-Za-z0-9_\\-]+)" options:0 error:nil];
+            NSTextCheckingResult *r1 = [reSec firstMatchInString:finalURL options:0 range:NSMakeRange(0, finalURL.length)];
+            if (r1 && r1.numberOfRanges > 1) secUid = [finalURL substringWithRange:[r1 rangeAtIndex:1]];
+
+            NSRegularExpression *reUid = [NSRegularExpression regularExpressionWithPattern:@"social_author_id[^0-9]{1,8}([0-9]{6,22})" options:0 error:nil];
+            NSTextCheckingResult *r2 = [reUid firstMatchInString:finalURL options:0 range:NSMakeRange(0, finalURL.length)];
+            if (r2 && r2.numberOfRanges > 1) uid = [finalURL substringWithRange:[r2 rangeAtIndex:1]];
+
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (secUid.length > 0 || uid.length > 0) {
+                    DAIJOpenProfileAndAutoClone(presenter, uid, secUid);
+                    if (onCloned) onCloned();
+                } else {
+                    DAIJShowCloneToast(@"未能解析该链接的用户 ID，请复制「主页分享链接」重试");
+                }
+            });
+        }] resume];
+    }]];
+    [presenter presentViewController:al animated:YES completion:nil];
 }
 
 + (void)triggerFromCurrentScreenAuthor {

@@ -1,9 +1,9 @@
 Package: com.quandouneng.douyinhelper
 Name: 全都能抖音助手
-Version: 1.0.1
+Version: 1.0.2
 Architecture: iphoneos-arm64
-Description: 全都能抖音助手 v1.0.1（适配抖音 41.6.0 与 iOS 14.0+ / iOS 27）：全域液态玻璃半透明主题、4 底栏设置与全局搜索、关注作者解锁门禁、伪装主页与右上角一键克隆、原生保存无水印拦截/多画质/图集多选/LivePhoto、评论区图片表情包无水印保存、底栏指定按钮隐藏、直播间清屏/去挂件/最高画质、长按自定义倍速、防撤回 SQLite 归档检索、配置 JSON 备份。零越狱依赖。
-Maintainer: 1.0.1
-Author: 1.0.1
+Description: 全都能抖音助手 v1.0.2（适配抖音 41.6.0 与 iOS 14.0+ / iOS 27）：高对比深色磨砂界面、重构 41.6 无水印下载内核（支持 WebP/HEIC 图集与新版实况）、小程序广告连续秒过、直播间防误伤、伪装主页粘贴链接一键导入克隆、对接国内服务器远程更新/作者公告/云端主题热切换。零越狱依赖。
+Maintainer: 1.0.2
+Author: 1.0.2
 Section: Tweaks
 Depends: firmware (>= 14.0)

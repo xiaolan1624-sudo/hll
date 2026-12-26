@@ -32,12 +32,20 @@ static BOOL DAILiveViewContainsPlayerSurface(UIView *v, NSInteger depth) {
     return NO;
 }
 
-static BOOL DAILiveClassLooksLikeWidgetOrPendant(NSString *clsName) {
+static BOOL DAILiveClassLooksLikeTextOrChat(NSString *clsName) {
     NSString *low = clsName.lowercaseString;
-    for (NSString *kw in @[@"pendent", @"pendant", @"shorttouch", @"luckybox", @"lottery",
-                           @"redenvelope", @"ecomcard", @"goodscard", @"shoppingcard",
-                           @"activitybanner", @"hourrank", @"taskbanner", @"windvane",
-                           @"livebanner", @"welfare", @"carnival", @"adcard"]) {
+    for (NSString *safe in @[@"messagelist", @"publicscreen", @"chat", @"comment", @"danmaku", @"label", @"text", @"input"]) {
+        if ([low containsString:safe]) return YES;
+    }
+    return NO;
+}
+
+static BOOL DAILiveClassLooksLikeWidgetOrPendant(NSString *clsName) {
+    if (DAILiveClassLooksLikeTextOrChat(clsName)) return NO;
+    NSString *low = clsName.lowercaseString;
+    // 严格白名单：仅隐藏明确的福袋/电商购物车/活动卡，绝不误伤公屏聊天文字
+    for (NSString *kw in @[@"luckybox", @"lottery", @"redenvelope", @"ecomcard", @"goodscard",
+                           @"shoppingcard", @"activitybanner", @"hourrank", @"taskbanner", @"adcard"]) {
         if ([low containsString:kw]) return YES;
     }
     return NO;
@@ -45,9 +53,8 @@ static BOOL DAILiveClassLooksLikeWidgetOrPendant(NSString *clsName) {
 
 static BOOL DAILiveClassLooksLikeInteractionOverlay(NSString *clsName) {
     NSString *low = clsName.lowercaseString;
-    for (NSString *kw in @[@"messagelist", @"comment", @"toolbar", @"giftbar", @"inputbar",
-                           @"anchortop", @"audiencelist", @"ranklist", @"topbar", @"bottombar",
-                           @"publicscreen", @"chatlist", @"danmaku", @"floatview", @"interact"]) {
+    for (NSString *kw in @[@"messagelist", @"toolbar", @"giftbar", @"inputbar",
+                           @"anchortop", @"audiencelist", @"ranklist", @"publicscreen", @"danmaku"]) {
         if ([low containsString:kw]) return YES;
     }
     return DAILiveClassLooksLikeWidgetOrPendant(clsName);
@@ -82,7 +89,10 @@ static void DAILiveApplyTreeRules(UIView *root, BOOL cleanScreen, BOOL hideWidge
 static void DAILiveApplyToInteractionView(UIView *view) {
     if (!view || ![DAIAuthorGate isUnlocked]) return;
     DAIConfig *cfg = [DAIConfig shared];
-    DAILiveApplyTreeRules(view, cfg.liveCleanScreenEnabled, cfg.liveHideWidgetsEnabled, 0);
+    BOOL cleanOn = cfg.liveCleanScreenEnabled;
+    BOOL widgetOn = cfg.liveHideWidgetsEnabled;
+    // 两个开关都关闭时仅恢复曾被本模块隐藏的视图，绝不主动隐藏直播间任何文字或容器
+    DAILiveApplyTreeRules(view, cleanOn, widgetOn, 0);
 }
 
 static void DAI_Hook_LiveOverlayLayout(id self, SEL _cmd) {

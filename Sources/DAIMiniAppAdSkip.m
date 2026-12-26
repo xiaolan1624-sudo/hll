@@ -113,10 +113,13 @@ static BOOL DAIMiniAdFireEffectiveCallbacks(id delegateObj, id videoAd) {
     id target = delegateObj;
     if (!target) return NO;
     id anchor = videoAd ?: delegateObj;
-    if ([objc_getAssociatedObject(anchor, &kDAIAssocMiniAdEffectiveFiredKey) boolValue]) {
+    // 用 2.5 秒短冷却替代永久标记，解决小程序复用同一广告对象时第 2、3 次广告不再触发秒过的问题
+    NSNumber *lastFiredTs = objc_getAssociatedObject(anchor, &kDAIAssocMiniAdEffectiveFiredKey);
+    CFAbsoluteTime nowTs = CFAbsoluteTimeGetCurrent();
+    if ([lastFiredTs isKindOfClass:[NSNumber class]] && (nowTs - lastFiredTs.doubleValue) < 2.5) {
         return YES;
     }
-    objc_setAssociatedObject(anchor, &kDAIAssocMiniAdEffectiveFiredKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(anchor, &kDAIAssocMiniAdEffectiveFiredKey, @(nowTs), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     DAIMiniAdApplyRewardFlags(delegateObj);
     DAIMiniAdApplyRewardFlags(videoAd);
@@ -230,6 +233,15 @@ static void DAIMiniAdCloseAdCleanly(id delegateObj, id videoAd) {
                     (long)[DAIConfig shared].miniAppAdSkipMode,
                     NSStringFromClass([(delegateObj ?: videoAd) class]) ?: @"Ad",
                     closed ? @"YES" : @"manual"]);
+    // 广告关闭后重置防抖标记，确保下次再开激励视频可连续秒过
+    if (videoAd) {
+        objc_setAssociatedObject(videoAd, &kDAIAssocMiniAdTriggeredKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(videoAd, &kDAIAssocMiniAdEffectiveFiredKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (delegateObj) {
+        objc_setAssociatedObject(delegateObj, &kDAIAssocMiniAdTriggeredKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(delegateObj, &kDAIAssocMiniAdEffectiveFiredKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     DAIMiniAdShowToastIfNeeded(@"⏭️ 已秒过小程序激励视频");
 }
 
@@ -237,8 +249,10 @@ static void DAIMiniAdScheduleSkip(id delegateObj, id _Nullable videoAd, NSString
     if (![DAIConfig shared].miniAppAdSkipEnabled) return;
     id anchor = videoAd ?: delegateObj;
     if (!anchor) return;
-    if ([objc_getAssociatedObject(anchor, &kDAIAssocMiniAdTriggeredKey) boolValue]) return;
-    objc_setAssociatedObject(anchor, &kDAIAssocMiniAdTriggeredKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSNumber *lastTs = objc_getAssociatedObject(anchor, &kDAIAssocMiniAdTriggeredKey);
+    CFAbsoluteTime nowTs = CFAbsoluteTimeGetCurrent();
+    if ([lastTs isKindOfClass:[NSNumber class]] && (nowTs - lastTs.doubleValue) < 2.5) return;
+    objc_setAssociatedObject(anchor, &kDAIAssocMiniAdTriggeredKey, @(nowTs), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     NSInteger mode = [DAIConfig shared].miniAppAdSkipMode;
     double step1Delay = (mode == 2) ? 0.12 : 0.35;
