@@ -2403,6 +2403,16 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
 - (void)buildAllItemSpecs {
     NSMutableArray<DAIHubItemSpec *> *items = [NSMutableArray array];
 
+    [items addObject:[self makeItemTab:1 id:@"beauty_hub" title:@"抖音美化与皮肤商店（库洛米 / 液态玻璃 / ZIP 皮肤 / 壁纸）"
+                              keywords:@"美化 皮肤 库洛米 液态玻璃 ZIP 壁纸"
+                                  icon:@"paintpalette.fill" tint:[DAITheme emeraldAccent]
+                              subtitle:^NSString *{ return @"皮肤预设、ZIP 导入与壁纸"; }
+                                   tap:^(UIViewController *host) {
+                                       Class beautyClass = NSClassFromString(@"DAIBeautyHubViewController");
+                                       UIViewController *beautyVC = beautyClass ? [[beautyClass alloc] init] : [DAIGlassTheme createSettingsViewController];
+                                       [host.navigationController pushViewController:beautyVC animated:YES];
+                                   }]];
+
     // ================= Tab 0: 播放与外观 =================
     [items addObject:[self makeSwitchTab:0 id:@"floating_ball" title:@"显示快捷悬浮球"
                                 keywords:@"悬浮球 快捷 倍速 小熊 浮窗"
@@ -2968,20 +2978,6 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
         self.searchBar.text = @"";
         self.isSearching = NO;
         [self.searchBar resignFirstResponder];
-    }
-    if (sender.tag == 1) {
-        Class beautyClass = NSClassFromString(@"DAIBeautyHubViewController");
-        UIViewController *beautyVC = nil;
-        if (beautyClass) {
-            beautyVC = [[beautyClass alloc] init];
-        } else {
-            Class fallbackClass = NSClassFromString(@"DAIGlassSettingsVC");
-            beautyVC = fallbackClass ? [[fallbackClass alloc] init] : [DAIGlassTheme createSettingsViewController];
-        }
-        if (beautyVC && beautyVC != self) {
-            [self.navigationController pushViewController:beautyVC animated:YES];
-            return;
-        }
     }
     [self selectTabIndex:sender.tag animated:YES];
 }
