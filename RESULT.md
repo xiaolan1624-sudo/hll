@@ -76,3 +76,12 @@ d524fa682046ebbe5c5c0ea6b9c42db177f32cd765cdf5983b8f9138c960f5b9  dist/HJJHelper
 - Size: `1867296` bytes.
 - `otool -L`: `@rpath/HJJHelper.dylib`, `/usr/lib/libobjc.A.dylib`, Foundation, CoreFoundation, UIKit, CoreGraphics, QuartzCore, CoreText, AVFoundation, Photos, Security, MediaPlayer, ImageIO, `/usr/lib/libsqlite3.dylib`, `/usr/lib/libc++.1.dylib`, `/usr/lib/libSystem.B.dylib`, CoreMedia. No CydiaSubstrate, `/var/jb/`, or third-party dynamic library dependency found.
 - Three-way merge: agent 3 media/runtime hooks; agent 4 beauty hub and skin manager; agent 2 UI, theme, settings, server client, package metadata.
+# v1.0.5 Final Build
+
+- Build: `THEOS=/home/dev/theos make clean all FINALPACKAGE=1`; arm64 build/link/sign completed with no errors or warnings.
+- Binary: `dist/HJJHelper_v1.0.5.dylib`; `Mach-O 64-bit arm64 dynamically linked shared library`.
+- Install ID: `@rpath/HJJHelper.dylib`.
+- Size: `1867584` bytes.
+- SHA-256: `3d6051bb49b087b26705ca4022f5be0b7f5e6da8a4a912e03e82c384ab4e4a43`.
+- `otool -L`: `@rpath/HJJHelper.dylib`, `/usr/lib/libobjc.A.dylib`, Foundation, CoreFoundation, UIKit, CoreGraphics, QuartzCore, CoreText, AVFoundation, Photos, Security, MediaPlayer, ImageIO, `/usr/lib/libsqlite3.dylib`, `/usr/lib/libc++.1.dylib`, `/usr/lib/libSystem.B.dylib`, CoreMedia. No CydiaSubstrate, `/var/jb/`, or third-party dynamic library dependency.
+- Merged changes: agent 3 download/runtime hook updates; agent 4 skin/beauty changes; agent 2 cloud naming, diagnostic runtime scanner, and log UI.

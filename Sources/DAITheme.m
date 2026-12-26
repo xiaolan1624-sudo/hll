@@ -195,7 +195,7 @@ static UIColor *DAIOpaqueHubBackground(void) {
     [card addSubview:titleLbl];
 
     UILabel *badge = [[UILabel alloc] init];
-    badge.text = [NSString stringWithFormat:@" %@ ", versionText ?: @"v1.0.4"];
+    badge.text = [NSString stringWithFormat:@" %@ ", versionText ?: @"v1.0.5"];
     badge.font = [UIFont boldSystemFontOfSize:11.0];
     badge.textColor = [self amberLightText];
     badge.backgroundColor = [self amberSoftBg];
