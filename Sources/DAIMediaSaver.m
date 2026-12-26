@@ -909,7 +909,7 @@ static void DAIMSSuccessHaptic(void) {
     self.museFallbackAttempted = YES;
     NSString *awemeID = self.media.awemeID ?: @"";
     if (awemeID.length == 0) {
-        [DAIDiagnosticLog recordEvent:@"Muse 备用解析未请求：当前作品缺少 awemeID"];
+        [DAIDiagnosticLog recordEvent:@"服务器备用解析未请求：当前作品缺少 awemeID"];
         self.isBusy = NO;
         if (self.silentMode) {
             DAIMSShowSilentSaveHUD([DAIVideoExtractor activeKeyWindow], @"未识别到作品编号，保存失败", YES, NO);
@@ -922,7 +922,7 @@ static void DAIMSSuccessHaptic(void) {
     NSString *shareURL = [NSString stringWithFormat:@"https://www.douyin.com/video/%@", awemeID];
     NSString *encoded = [shareURL stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
     NSString *api = [NSString stringWithFormat:@"http://103.236.77.192:26038/api/parse?url=%@", encoded ?: shareURL];
-    [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"本地视频线路耗尽，开始 Muse 备用解析，作品=%@", awemeID]];
+    [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"本地视频线路耗尽，开始服务器备用解析，作品=%@", awemeID]];
     if (self.silentMode) DAIMSShowSilentSaveHUD([DAIVideoExtractor activeKeyWindow], @"正在切换备用下载线路…", NO, NO);
     else [self setStatus:@"本地线路失败，正在自动切换备用下载…" color:[DAITheme amberLightText] progress:0.12 showProgress:YES];
     NSMutableURLRequest *request = DAIMSRequestForURLString(api, YES);
@@ -934,7 +934,7 @@ static void DAIMSSuccessHaptic(void) {
         NSArray<NSString *> *urls = parsed[@"videos"];
         NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
         if (error || status < 200 || status >= 300 || ![parsed[@"ok"] boolValue] || urls.count == 0) {
-            [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"Muse 视频备用解析失败：HTTP=%ld bytes=%lu error=%@ urlCount=%lu",
+            [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"服务器视频备用解析失败：HTTP=%ld bytes=%lu error=%@ urlCount=%lu",
                                            (long)status, (unsigned long)data.length, error.localizedDescription ?: (parsed[@"error"] ?: @"invalid protocol payload"), (unsigned long)urls.count]];
             dispatch_async(dispatch_get_main_queue(), ^{
                 self.isBusy = NO;
@@ -948,7 +948,7 @@ static void DAIMSSuccessHaptic(void) {
             return;
         }
         dispatch_async(dispatch_get_main_queue(), ^{
-            [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"Muse 视频备用解析成功：取得 %lu 条线路", (unsigned long)urls.count]];
+            [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"服务器视频备用解析成功：取得 %lu 条线路", (unsigned long)urls.count]];
             self.media.videoURLs = urls;
             self.activeVideoCandidates = urls;
             self.currentCandidateIdx = 0;
@@ -1574,7 +1574,7 @@ didFinishDownloadingToURL:(NSURL *)location {
                 return;
             }
             self.isBusy = NO;
-            [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"图集保存失败：本地与 Muse 备用线路均未成功，失败数=%ld", (long)failed]];
+            [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"图集保存失败：本地与服务器备用线路均未成功，失败数=%ld", (long)failed]];
             [self.primarySaveBtn setTitle:@"📸 重试保存图集" forState:UIControlStateNormal];
             [self setStatus:@"❌ 图集下载失败，请检查网络或切换视频后重试" color:[DAITheme coralDanger] progress:0 showProgress:NO];
             return;
@@ -1837,7 +1837,7 @@ didFinishDownloadingToURL:(NSURL *)location {
     }
     NSString *awemeID = self.media.awemeID ?: @"";
     if (awemeID.length == 0) {
-        [DAIDiagnosticLog recordEvent:@"Muse 图集备用解析未请求：当前作品缺少 awemeID"];
+        [DAIDiagnosticLog recordEvent:@"服务器图集备用解析未请求：当前作品缺少 awemeID"];
         if (presentPicker) [self setStatus:@"❌ 未识别到图集编号，无法请求备用解析" color:[DAITheme coralDanger] progress:0 showProgress:NO];
         else {
             self.isBusy = NO;
@@ -1848,7 +1848,7 @@ didFinishDownloadingToURL:(NSURL *)location {
     NSString *shareURL = [NSString stringWithFormat:@"https://www.douyin.com/note/%@", awemeID];
     NSString *encoded = [shareURL stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
     NSString *api = [NSString stringWithFormat:@"http://103.236.77.192:26038/api/parse?url=%@", encoded ?: shareURL];
-    [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"开始 Muse 图集备用解析，作品=%@", awemeID]];
+    [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"开始服务器图集备用解析，作品=%@", awemeID]];
     if (presentPicker) [self setStatus:@"本地没有取到图片，正在自动尝试备用解析…" color:[DAITheme amberLightText] progress:0.12 showProgress:YES];
     NSMutableURLRequest *request = DAIMSRequestForURLString(api, YES);
     request.timeoutInterval = 25.0;
@@ -1859,7 +1859,7 @@ didFinishDownloadingToURL:(NSURL *)location {
         NSArray<NSString *> *images = parsed[@"images"];
         NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
         if (error || status < 200 || status >= 300 || ![parsed[@"ok"] boolValue] || images.count == 0) {
-            [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"Muse 图集备用解析失败：HTTP=%ld bytes=%lu error=%@ imageCount=%lu",
+            [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"服务器图集备用解析失败：HTTP=%ld bytes=%lu error=%@ imageCount=%lu",
                                            (long)status, (unsigned long)data.length, error.localizedDescription ?: (parsed[@"error"] ?: @"invalid protocol payload"), (unsigned long)images.count]];
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (!presentPicker) self.isBusy = NO;
@@ -1879,7 +1879,7 @@ didFinishDownloadingToURL:(NSURL *)location {
             self.media.albumImageURLs = images;
             self.media.albumImageCandidateLists = imageLists;
             self.media.albumLiveVideoCandidateLists = liveLists;
-            [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"Muse 图集备用解析成功：取得 %lu 张图片", (unsigned long)images.count]];
+            [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"服务器图集备用解析成功：取得 %lu 张图片", (unsigned long)images.count]];
             if (presentPicker) {
                 [self setStatus:@"备用线路已找到图片" color:[DAITheme emeraldAccent] progress:0.2 showProgress:YES];
                 [self openAlbumPickerTapped];
