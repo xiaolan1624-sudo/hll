@@ -41,10 +41,11 @@ dist/HJJHelper_v1.0.3.dylib:
 	/System/Library/Frameworks/Photos.framework/Photos (compatibility version 1.0.0, current version 542.0.130)
 	/System/Library/Frameworks/Security.framework/Security (compatibility version 1.0.0, current version 60420.102.1)
 	/System/Library/Frameworks/MediaPlayer.framework/MediaPlayer (compatibility version 1.0.0, current version 1.0.0)
+	/System/Library/Frameworks/ImageIO.framework/ImageIO (compatibility version 1.0.0, current version 1.0.0)
 	/usr/lib/libsqlite3.dylib (compatibility version 9.0.0, current version 346.0.0)
 	/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 1500.65.0)
 	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1319.100.3)
-	/System/Library/Frameworks/CoreMedia.framework/CoreMedia (compatibility version 1.0.0, current version 2.0.0)
+	/System/Library/Frameworks/CoreMedia.framework/CoreMedia (compatibility version 1.0.0, current version 1.0.0)
 
 $ sha256sum dist/HJJHelper_v1.0.3.dylib
 d524fa682046ebbe5c5c0ea6b9c42db177f32cd765cdf5983b8f9138c960f5b9  dist/HJJHelper_v1.0.3.dylib
