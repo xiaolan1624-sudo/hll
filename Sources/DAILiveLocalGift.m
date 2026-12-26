@@ -2047,7 +2047,7 @@ static void DAILGInstallVerifiedHooks(void) {
     }
 
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    c.textLabel.text = @"🔍 查看 40.6.0 直播刷礼挂载状态与日志";
+    c.textLabel.text = @"🔍 查看当前抖音 / 41.6.0 直播刷礼挂载状态与日志";
     c.textLabel.textColor = [DAITheme emeraldAccent];
     c.imageView.image = [DAITheme amberSymbol:@"checkmark.seal.fill" tint:[DAITheme emeraldAccent]];
     c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -2138,7 +2138,7 @@ static void DAILGInstallVerifiedHooks(void) {
 
     if (indexPath.section == 2) {
         NSString *rep = [DAILiveLocalGift hookDiagnosticReport];
-        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"直播本地刷礼 40.6.0 诊断" message:rep preferredStyle:UIAlertControllerStyleAlert];
+        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"直播本地刷礼 · 当前抖音 / 41.6.0 诊断" message:rep preferredStyle:UIAlertControllerStyleAlert];
         [al addAction:[UIAlertAction actionWithTitle:@"复制日志" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
             [UIPasteboard generalPasteboard].string = rep;
         }]];
@@ -2231,7 +2231,7 @@ static void DAILGInstallVerifiedHooks(void) {
 
 + (NSString *)hookDiagnosticReport {
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"虎渐渐抖音助手 v%@ · 直播本地刷礼自检\n", [DAIConfig pluginVersion]];
+    [out appendFormat:@"%@ v%@ · 直播本地刷礼自检\n", [DAIConfig pluginDisplayName], [DAIConfig pluginVersion]];
     [out appendString:@"====================================\n"];
     [out appendFormat:@"开关状态：%@ · 自定义等级：%@ (JSON改写:%lu)\n",
      [self isCurrentlyActive] ? @"已开启（零扣真钻硬锁）" : @"未开启",
@@ -2244,7 +2244,7 @@ static void DAILGInstallVerifiedHooks(void) {
         [out appendFormat:@"特效路由器：%@\n", gAnimRouterMethodsSummary];
     }
     [out appendFormat:@"最近送礼参数类：%@ · 派发详情：%@\n", gLastTappedGiftArgClass ?: @"无", gLastDispatchedGiftSummary ?: @"无"];
-    [out appendFormat:@"已挂载 40.6.0 节点 (%lu 项 · 钱包余额 %lu 项)：\n",
+    [out appendFormat:@"已挂载当前抖音 / 41.6.0 节点 (%lu 项 · 钱包余额 %lu 项)：\n",
      (unsigned long)gDAILiveGiftHookLogs.count,
      (unsigned long)gDAILiveWalletHookCount];
     if (gDAILiveWalletHookCount == 0 && gDAILiveWalletProbeSummary.length > 0) {

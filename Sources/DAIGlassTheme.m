@@ -14,6 +14,8 @@ static const NSInteger kDAIGlassSurfaceTag = 0x484A4753; // 'HJGS'
 static const char kDAIBottomBarHiddenByUsKey = 0;
 static BOOL gDAIGlassHooksInstalled = NO;
 static NSHashTable<UIView *> *gDAIGlassTabBars = nil;
+static NSMutableDictionary<NSString *, NSValue *> *gOrigDAIGlassTabBarLayoutByClass = nil;
+static NSMutableDictionary<NSString *, NSValue *> *gOrigDAIGlassTabBarDidMoveByClass = nil;
 static NSString *gDAILastBottomBarSnapshot = nil;
 static BOOL gDAIBottomBarLoggedOnce = NO;
 
@@ -21,7 +23,19 @@ static void DAIGlassInitOnce(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         gDAIGlassTabBars = [NSHashTable weakObjectsHashTable];
+        gOrigDAIGlassTabBarLayoutByClass = [NSMutableDictionary dictionary];
+        gOrigDAIGlassTabBarDidMoveByClass = [NSMutableDictionary dictionary];
     });
+}
+
+static IMP DAIGlassPreviousTabBarIMP(NSMutableDictionary<NSString *, NSValue *> *map, id instance) {
+    Class cls = object_getClass(instance);
+    while (cls) {
+        NSValue *value = map[NSStringFromClass(cls)];
+        if (value) return (IMP)value.pointerValue;
+        cls = class_getSuperclass(cls);
+    }
+    return NULL;
 }
 
 #pragma mark - Native UIGlassEffect (iOS 26/27+) & Optical Blur Fallback
@@ -270,7 +284,8 @@ static void DAIGlassUpdateTabBarAppearance(UIView *bar) {
 }
 
 static void DAI_Hook_GlassTabBarLayout(id self, SEL _cmd) {
-    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
+    DAIGlassInitOnce();
+    IMP orig = DAIGlassPreviousTabBarIMP(gOrigDAIGlassTabBarLayoutByClass, self);
     if (orig) ((void (*)(id, SEL))orig)(self, _cmd);
     if (![self isKindOfClass:[UIView class]]) return;
     DAIGlassInitOnce();
@@ -279,7 +294,8 @@ static void DAI_Hook_GlassTabBarLayout(id self, SEL _cmd) {
 }
 
 static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
-    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
+    DAIGlassInitOnce();
+    IMP orig = DAIGlassPreviousTabBarIMP(gOrigDAIGlassTabBarDidMoveByClass, self);
     if (orig) ((void (*)(id, SEL))orig)(self, _cmd);
     if (![self isKindOfClass:[UIView class]]) return;
     DAIGlassInitOnce();
@@ -781,8 +797,16 @@ static void DAI_Hook_GlassTabBarDidMove(id self, SEL _cmd) {
     for (NSString *clsName in @[@"AWENormalModeTabBar", @"AWETabBar"]) {
         Class cls = NSClassFromString(clsName);
         if (!cls) continue;
-        if (DAISafeSwizzleAllowInherited(cls, @selector(layoutSubviews), NO, 'v', "", (IMP)DAI_Hook_GlassTabBarLayout)) hooked++;
-        if (DAISafeSwizzleAllowInherited(cls, @selector(didMoveToWindow), NO, 'v', "", (IMP)DAI_Hook_GlassTabBarDidMove)) hooked++;
+        IMP prevLayout = DAISafeSwizzleAllowInherited(cls, @selector(layoutSubviews), NO, 'v', "", (IMP)DAI_Hook_GlassTabBarLayout);
+        if (prevLayout) {
+            gOrigDAIGlassTabBarLayoutByClass[NSStringFromClass(cls)] = [NSValue valueWithPointer:prevLayout];
+            hooked++;
+        }
+        IMP prevDidMove = DAISafeSwizzleAllowInherited(cls, @selector(didMoveToWindow), NO, 'v', "", (IMP)DAI_Hook_GlassTabBarDidMove);
+        if (prevDidMove) {
+            gOrigDAIGlassTabBarDidMoveByClass[NSStringFromClass(cls)] = [NSValue valueWithPointer:prevDidMove];
+            hooked++;
+        }
     }
     [DAIDiagnosticLog recordEvent:[NSString stringWithFormat:@"琉璃液态主题挂载完成（命中 %ld 项，原生玻璃=%@）",
                                    (long)hooked, [self supportsNativeLiquidGlass] ? @"YES" : @"NO"]];

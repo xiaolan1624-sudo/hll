@@ -12,6 +12,8 @@
 
 static BOOL gDAIExtraInstalled = NO;
 static NSMutableArray<NSString *> *gDAIExtraHookLogs = nil;
+static IMP gOrig_UIPasteboard_SetString = NULL;
+static IMP gOrig_UIVC_ViewDidAppear = NULL;
 static const char kDAICommentLPAttachedKey = 0;
 
 static void DAIExtraLogNode(NSString *group, NSString *clsName, NSString *selName, BOOL ok, NSString * _Nullable note) {
@@ -42,10 +44,9 @@ static NSString *DAIStripLeadingAtMentionIfNeeded(NSString *raw) {
 }
 
 static void DAI_Hook_Pasteboard_SetString(id self, SEL _cmd, NSString *str) {
-    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
-    if (!orig) return;
+    if (!gOrig_UIPasteboard_SetString) return;
     NSString *finalStr = DAIStripLeadingAtMentionIfNeeded(str);
-    ((void (*)(id, SEL, NSString *))orig)(self, _cmd, finalStr);
+    ((void (*)(id, SEL, NSString *))gOrig_UIPasteboard_SetString)(self, _cmd, finalStr);
 }
 
 #pragma mark - 2. Block Douyin Official Version Update Prompt
@@ -330,8 +331,9 @@ static void DAIExtraAttachCommentLPToImageViewsInView(UIView *root, NSInteger de
 }
 
 static void DAI_Hook_CommentMediaVCAppear(id self, SEL _cmd, BOOL animated) {
-    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
-    if (orig) ((void (*)(id, SEL, BOOL))orig)(self, _cmd, animated);
+    if (gOrig_UIVC_ViewDidAppear) {
+        ((void (*)(id, SEL, BOOL))gOrig_UIVC_ViewDidAppear)(self, _cmd, animated);
+    }
     if (![DAIConfig shared].commentMediaSaveEnabled || ![DAIAuthorGate isUnlocked]) return;
     if (![self isKindOfClass:[UIViewController class]]) return;
 
@@ -361,12 +363,14 @@ static void DAI_Hook_CommentMediaVCAppear(id self, SEL _cmd, BOOL animated) {
     NSInteger hitCount = 0;
 
     // 1. UIPasteboard comment strip-@ hook
-    BOOL okPB = (DAISafeSwizzleAllowInherited([UIPasteboard class], @selector(setString:), NO, 'v', "@", (IMP)DAI_Hook_Pasteboard_SetString) != NULL);
+    gOrig_UIPasteboard_SetString = DAISafeSwizzleAllowInherited([UIPasteboard class], @selector(setString:), NO, 'v', "@", (IMP)DAI_Hook_Pasteboard_SetString);
+    BOOL okPB = (gOrig_UIPasteboard_SetString != NULL);
     if (okPB) hitCount++;
     DAIExtraLogNode(@"评论去@", @"UIPasteboard", @"setString:", okPB, nil);
 
     // 2. Comment image / sticker preview universal long-press hook
-    BOOL okCM = (DAISafeSwizzleAllowInherited([UIViewController class], @selector(viewDidAppear:), NO, 'v', "B", (IMP)DAI_Hook_CommentMediaVCAppear) != NULL);
+    gOrig_UIVC_ViewDidAppear = DAISafeSwizzleAllowInherited([UIViewController class], @selector(viewDidAppear:), NO, 'v', "B", (IMP)DAI_Hook_CommentMediaVCAppear);
+    BOOL okCM = (gOrig_UIVC_ViewDidAppear != NULL);
     if (okCM) hitCount++;
     DAIExtraLogNode(@"评论图/表情保存", @"UIViewController", @"viewDidAppear:", okCM, @"评论与预览页自动注入长按");
 

@@ -527,7 +527,7 @@ static void DAIVMPatchTimestampElementLabel(id elem, UILabel *label) {
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return section == 0 ? @"显示开关" : @"40.6.0 原始字段校准";
+    return section == 0 ? @"显示开关" : @"当前抖音 / 41.6.0 原始字段校准";
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
@@ -692,7 +692,7 @@ static void DAIVMPatchTimestampElementLabel(id elem, UILabel *label) {
     id aweme = ctx.rawAwemeModel ?: gLastRenderedAwemeModel;
 
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"虎渐渐抖音助手 v%@ · 当前视频原始时间/定位字段\n", [DAIConfig pluginVersion]];
+    [out appendFormat:@"%@ v%@ · 当前视频原始时间/定位字段\n", [DAIConfig pluginDisplayName], [DAIConfig pluginVersion]];
     [out appendString:@"====================================\n"];
     if (!aweme) {
         [out appendString:@"未获取到当前视频 AWEAwemeModel（请先在首页播放任意视频后查看）\n"];
@@ -730,7 +730,7 @@ static void DAIVMPatchTimestampElementLabel(id elem, UILabel *label) {
         [out appendFormat:@"最终拼接效果：\n%@\n", [self formattedMetaTextForAwemeModel:aweme]];
     }
     os_unfair_lock_lock(&gVideoMetaLock);
-    [out appendFormat:@"已挂载 40.6.0 节点 (%lu 项)：\n", (unsigned long)gVideoMetaHookLogs.count];
+    [out appendFormat:@"已挂载当前抖音 / 41.6.0 节点 (%lu 项)：\n", (unsigned long)gVideoMetaHookLogs.count];
     for (NSString *l in gVideoMetaHookLogs) [out appendFormat:@"%@\n", l];
     os_unfair_lock_unlock(&gVideoMetaLock);
     return out;

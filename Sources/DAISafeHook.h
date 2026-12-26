@@ -17,7 +17,9 @@ NS_ASSUME_NONNULL_BEGIN
 ///   'P' = CGPoint struct ({CGPoint=...})
 ///   'p' = pointer (^)
 ///
-/// Returns original IMP on success, or NULL if class/method is absent or ABI signature does not match.
+/// Chains a distinct replacement after the current IMP and returns that previous IMP.
+/// Repeating the same replacement returns its previously saved predecessor without installing it again.
+/// Returns NULL if class/method is absent or the ABI signature does not match.
 FOUNDATION_EXPORT IMP _Nullable DAISafeSwizzle(Class _Nullable cls,
                                                SEL _Nullable sel,
                                                BOOL isClassMethod,
@@ -32,7 +34,7 @@ FOUNDATION_EXPORT IMP _Nullable DAISafeSwizzleAllowInherited(Class _Nullable cls
                                                              const char *expectedArgs,
                                                              IMP replacement);
 
-/// Look up original IMP previously saved by DAISafeSwizzle (walks superclasses cleanly).
+/// Look up the first IMP saved for this class/selector (walks superclasses cleanly).
 FOUNDATION_EXPORT IMP _Nullable DAISafeOrigIMP(Class _Nullable cls, SEL _Nullable sel, BOOL isClassMethod);
 
 NS_ASSUME_NONNULL_END

@@ -5,6 +5,7 @@
 #import <MediaPlayer/MediaPlayer.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#import <os/lock.h>
 #import <math.h>
 #import <string.h>
 
@@ -25,6 +26,9 @@ static NSTimer *gDAIProgressTimer = nil;
 static __weak id gDAICommentAutoPausedPlayer = nil;
 static __weak UIViewController *gDAIActiveCommentRootVC = nil;
 static CFTimeInterval gDAILastAutoNextTS = 0;
+static IMP gOrig_MPNowPlayingInfoCenter_SetNowPlayingInfo = NULL;
+static NSMutableDictionary<NSString *, NSValue *> *gDAITabBarPreviousIMPByKey = nil;
+static os_unfair_lock gDAITabBarPreviousIMPLock = OS_UNFAIR_LOCK_INIT;
 
 static void DAIPLogHook(NSString *category, NSString *clsName, NSString *selName, BOOL ok, NSString *detail) {
     if (!gDAIPlaybackHookLogs) gDAIPlaybackHookLogs = [NSMutableArray array];
@@ -121,11 +125,43 @@ static Class DAIPOwnerClassForSelector(Class startCls, SEL sel) {
     return startCls;
 }
 
-static BOOL DAIPSwizzleOwned(Class startCls, SEL sel, char expectedRet, const char *expectedArgs, IMP repl, Class *outOwner) {
-    if (!startCls || !sel) return NO;
+static IMP DAIPSwizzleOwnedPreviousIMP(Class startCls, SEL sel, char expectedRet, const char *expectedArgs, IMP repl, Class *outOwner) {
+    if (!startCls || !sel) return NULL;
     Class owner = DAIPOwnerClassForSelector(startCls, sel);
     if (outOwner) *outOwner = owner;
-    return (DAISafeSwizzle(owner, sel, NO, expectedRet, expectedArgs, repl) != NULL);
+    return DAISafeSwizzle(owner, sel, NO, expectedRet, expectedArgs, repl);
+}
+
+static BOOL DAIPSwizzleOwned(Class startCls, SEL sel, char expectedRet, const char *expectedArgs, IMP repl, Class *outOwner) {
+    return (DAIPSwizzleOwnedPreviousIMP(startCls, sel, expectedRet, expectedArgs, repl, outOwner) != NULL);
+}
+
+static NSString *DAIPTabBarPreviousIMPKey(Class cls, SEL sel) {
+    return [NSString stringWithFormat:@"%@|%@", NSStringFromClass(cls), NSStringFromSelector(sel)];
+}
+
+static void DAIPSaveTabBarPreviousIMP(Class cls, SEL sel, IMP previousIMP) {
+    if (!cls || !sel || !previousIMP) return;
+    os_unfair_lock_lock(&gDAITabBarPreviousIMPLock);
+    if (!gDAITabBarPreviousIMPByKey) gDAITabBarPreviousIMPByKey = [NSMutableDictionary dictionary];
+    gDAITabBarPreviousIMPByKey[DAIPTabBarPreviousIMPKey(cls, sel)] = [NSValue valueWithPointer:previousIMP];
+    os_unfair_lock_unlock(&gDAITabBarPreviousIMPLock);
+}
+
+static IMP DAIPTabBarPreviousIMP(id instance, SEL sel) {
+    IMP previousIMP = NULL;
+    os_unfair_lock_lock(&gDAITabBarPreviousIMPLock);
+    Class cls = object_getClass(instance);
+    while (cls && gDAITabBarPreviousIMPByKey) {
+        NSValue *value = gDAITabBarPreviousIMPByKey[DAIPTabBarPreviousIMPKey(cls, sel)];
+        if (value) {
+            previousIMP = (IMP)value.pointerValue;
+            break;
+        }
+        cls = class_getSuperclass(cls);
+    }
+    os_unfair_lock_unlock(&gDAITabBarPreviousIMPLock);
+    return previousIMP;
 }
 
 static BOOL DAIPAwemeIsAlbum(id aweme) {
@@ -894,13 +930,12 @@ static void DAI_Hook_PlayInteractionVC_ViewWillAppear(id self, SEL _cmd, BOOL an
 }
 
 static void DAI_Hook_NowPlaying_SetInfo(id self, SEL _cmd, id info) {
-    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
-    if (!orig) return;
+    if (!gOrig_MPNowPlayingInfoCenter_SetNowPlayingInfo) return;
     if ([DAIConfig shared].playbackBlockNowPlaying) {
-        ((void (*)(id, SEL, id))orig)(self, _cmd, nil);
+        ((void (*)(id, SEL, id))gOrig_MPNowPlayingInfoCenter_SetNowPlayingInfo)(self, _cmd, nil);
         return;
     }
-    ((void (*)(id, SEL, id))orig)(self, _cmd, info);
+    ((void (*)(id, SEL, id))gOrig_MPNowPlayingInfoCenter_SetNowPlayingInfo)(self, _cmd, info);
 }
 
 static id DAI_Hook_VideoModel_BitRateModels(id self, SEL _cmd) {
@@ -1013,7 +1048,7 @@ static void DAIPApplyFullscreenStyleToTabBar(UIView *tabBar) {
 }
 
 static void DAI_Hook_TabBar_Void0(id self, SEL _cmd) {
-    IMP orig = DAISafeOrigIMP([self class], _cmd, NO);
+    IMP orig = DAIPTabBarPreviousIMP(self, _cmd);
     if (orig) ((void (*)(id, SEL))orig)(self, _cmd);
     if (!gDAITabBarViews) gDAITabBarViews = [NSHashTable weakObjectsHashTable];
     [gDAITabBarViews addObject:self];
@@ -1367,7 +1402,9 @@ static void DAI_Hook_SetIsCommentPanelShowing(id self, SEL _cmd, BOOL showing) {
         Class owner = nil;
         for (NSString *sName in @[@"layoutSubviews", @"didMoveToWindow", @"p_setupUI", @"p_initBackgroundView", @"p_loadSkinContainerView"]) {
             SEL sel = NSSelectorFromString(sName);
-            if (DAIPSwizzleOwned(tabCls, sel, 'v', "", (IMP)DAI_Hook_TabBar_Void0, &owner)) {
+            IMP previousIMP = DAIPSwizzleOwnedPreviousIMP(tabCls, sel, 'v', "", (IMP)DAI_Hook_TabBar_Void0, &owner);
+            if (previousIMP) {
+                DAIPSaveTabBarPreviousIMP(owner ?: tabCls, sel, previousIMP);
                 DAIPLogHook(@"沉浸全屏·底栏", NSStringFromClass(owner ?: tabCls), sName, YES, DAIPMethodTypeDesc(tabCls, sel));
             }
         }
@@ -1500,7 +1537,8 @@ static void DAI_Hook_SetIsCommentPanelShowing(id self, SEL _cmd, BOOL showing) {
     // 7. Block Lockscreen NowPlaying Card
     Class npCls = [MPNowPlayingInfoCenter class];
     if (npCls) {
-        BOOL okNP = (DAISafeSwizzleAllowInherited(npCls, @selector(setNowPlayingInfo:), NO, 'v', "@", (IMP)DAI_Hook_NowPlaying_SetInfo) != NULL);
+        gOrig_MPNowPlayingInfoCenter_SetNowPlayingInfo = DAISafeSwizzleAllowInherited(npCls, @selector(setNowPlayingInfo:), NO, 'v', "@", (IMP)DAI_Hook_NowPlaying_SetInfo);
+        BOOL okNP = (gOrig_MPNowPlayingInfoCenter_SetNowPlayingInfo != NULL);
         DAIPLogHook(@"屏蔽锁屏卡片", @"MPNowPlayingInfoCenter", @"setNowPlayingInfo:", okNP, @"拦截锁屏/控制中心播放卡片");
     }
 

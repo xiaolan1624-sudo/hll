@@ -716,7 +716,7 @@ static void DAICGInstallLiveCountHooks(void) {
     }
 
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    c.textLabel.text = @"🔍 查看 40.6.0 防误触与实时人数自检日志";
+    c.textLabel.text = @"🔍 查看当前抖音 / 41.6.0 防误触与实时人数自检日志";
     c.textLabel.textColor = [DAITheme emeraldAccent];
     c.imageView.image = [DAITheme amberSymbol:@"checkmark.seal.fill" tint:[DAITheme emeraldAccent]];
     c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -744,7 +744,7 @@ static void DAICGInstallLiveCountHooks(void) {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section == 2) {
         NSString *rep = [DAIConfirmGuard hookDiagnosticReport];
-        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"防误触与直播人数 40.6.0 自检" message:rep preferredStyle:UIAlertControllerStyleAlert];
+        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"防误触与直播人数 · 当前抖音 / 41.6.0 自检" message:rep preferredStyle:UIAlertControllerStyleAlert];
         [al addAction:[UIAlertAction actionWithTitle:@"复制日志" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
             [UIPasteboard generalPasteboard].string = rep;
         }]];
@@ -830,7 +830,7 @@ static void DAICGInstallLiveCountHooks(void) {
     DAICGInitOnce();
     DAIConfig *cfg = [DAIConfig shared];
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"虎渐渐抖音助手 v%@ · 防误触与直播人数自检\n", [DAIConfig pluginVersion]];
+    [out appendFormat:@"%@ v%@ · 防误触与直播人数自检\n", [DAIConfig pluginDisplayName], [DAIConfig pluginVersion]];
     [out appendString:@"====================================\n"];
     [out appendFormat:@"关注确认:%@ · 点赞确认:%@ · 收藏确认:%@ · 直播实时人数:%@\n",
      cfg.confirmFollowEnabled ? @"开" : @"关",

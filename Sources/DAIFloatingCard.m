@@ -151,7 +151,7 @@
 
     self.titleLabel = [[UILabel alloc] init];
     self.titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.titleLabel.text = @"虎渐渐 AI 助手";
+    self.titleLabel.text = [DAIConfig pluginDisplayName];
     self.titleLabel.textColor = [UIColor whiteColor];
     self.titleLabel.font = [UIFont boldSystemFontOfSize:15.5];
     [header addSubview:self.titleLabel];

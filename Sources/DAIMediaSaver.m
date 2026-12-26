@@ -334,7 +334,7 @@ static void DAIMSSuccessHaptic(void) {
         titleCol.spacing = 3.0;
 
         UILabel *badge = [[UILabel alloc] init];
-        badge.text = @"📥 虎渐渐无水印解析 · 多线路增强版";
+        badge.text = [NSString stringWithFormat:@"📥 %@无水印解析 · 多线路增强版", [DAIConfig pluginDisplayName]];
         badge.font = [UIFont boldSystemFontOfSize:11.5];
         badge.textColor = [DAITheme amberLightText];
 

@@ -546,14 +546,14 @@ static void DAIMiniAdScanAndHookAllClasses(void) {
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return section == 0 ? @"小程序激励视频跳过" : @"40.6.0 运行时自检";
+    return section == 0 ? @"小程序激励视频跳过" : @"当前抖音 / 41.6.0 运行时自检";
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 0) {
-        return @"关闭时零挂载，开启后即时生效。适配抖音 40.6.0 小程序/短剧激励视频广告：模式 1（稳健秒过）先上报激励达标再自动关闭，兼容性最好；如个别广告未自动关可切换模式 2（极速直过）或手动点右上角关闭同样发放奖励。";
+        return @"关闭时零挂载，开启后即时生效。适配当前抖音 / 41.6.0 小程序/短剧激励视频广告：模式 1（稳健秒过）先上报激励达标再自动关闭，兼容性最好；如个别广告未自动关可切换模式 2（极速直过）或手动点右上角关闭同样发放奖励。";
     }
-    return @"首次打开小程序时若框架为懒加载，会自动补挂载；点此可查看已命中的 40.6.0 激励视频类与最近跳过记录。";
+    return @"首次打开小程序时若框架为懒加载，会自动补挂载；点此可查看已命中的当前抖音 / 41.6.0 激励视频类与最近跳过记录。";
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -596,7 +596,7 @@ static void DAIMiniAdScanAndHookAllClasses(void) {
     }
 
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    c.textLabel.text = @"🔍 查看 40.6.0 小程序激励视频挂载自检";
+    c.textLabel.text = @"🔍 查看当前抖音 / 41.6.0 小程序激励视频挂载自检";
     c.textLabel.textColor = [DAITheme emeraldAccent];
     c.imageView.image = [DAITheme amberSymbol:@"checkmark.seal.fill" tint:[DAITheme emeraldAccent]];
     c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -637,7 +637,7 @@ static void DAIMiniAdScanAndHookAllClasses(void) {
             DAIMiniAdScanAndHookAllClasses();
         }
         NSString *rep = [DAIMiniAppAdSkip diagnosticReport];
-        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"小程序激励视频 40.6.0 自检"
+        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"小程序激励视频 · 当前抖音 / 41.6.0 自检"
                                                                     message:rep
                                                              preferredStyle:UIAlertControllerStyleAlert];
         [al addAction:[UIAlertAction actionWithTitle:@"复制日志" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
@@ -699,7 +699,7 @@ static void DAIMiniAdScanAndHookAllClasses(void) {
     DAIMiniAdInitOnce();
     DAIConfig *cfg = [DAIConfig shared];
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"虎渐渐抖音助手 v%@ · 秒过小程序广告 40.6.0 自检\n", [DAIConfig pluginVersion]];
+    [out appendFormat:@"%@ v%@ · 秒过小程序广告（当前抖音 / 41.6.0）自检\n", [DAIConfig pluginDisplayName], [DAIConfig pluginVersion]];
     [out appendString:@"====================================\n"];
     [out appendFormat:@"开关：%@ · 模式：%@\n",
      cfg.miniAppAdSkipEnabled ? @"开" : @"关",

@@ -1,4 +1,4 @@
-name: Build DouyinAIHelper Rootless Deb
+name: Build 全都能抖音助手 v1.0.1
 
 on:
   workflow_dispatch:
@@ -61,4 +61,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="build-${{ github.run_number }}"
-          gh release create "$TAG" dist/* --title "HJJHelper build ${{ github.run_number }}" --notes "Built by GitHub Actions from v1.0.3 open source."
+          gh release create "$TAG" dist/* --title "全都能抖音助手 v1.0.1" --notes "全都能抖音助手 v1.0.1"

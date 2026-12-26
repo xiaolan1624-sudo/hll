@@ -4,12 +4,14 @@
 #import <string.h>
 
 static NSMutableDictionary<NSString *, NSValue *> *gDAISafeOrigTable = nil;
+static NSMutableDictionary<NSString *, NSMutableArray<NSDictionary<NSString *, NSValue *> *> *> *gDAISafeReplacementTable = nil;
 static os_unfair_lock gDAISafeHookLock = OS_UNFAIR_LOCK_INIT;
 
 static void DAISafeHookInitOnce(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         gDAISafeOrigTable = [NSMutableDictionary dictionary];
+        gDAISafeReplacementTable = [NSMutableDictionary dictionary];
     });
 }
 
@@ -118,23 +120,43 @@ static IMP _Nullable DAISafeSwizzleCore(Class _Nullable cls,
     IMP resultOrig = NULL;
 
     os_unfair_lock_lock(&gDAISafeHookLock);
-    NSValue *existing = gDAISafeOrigTable[key];
-    if (existing) {
-        resultOrig = (IMP)[existing pointerValue];
-    } else {
+    NSMutableArray<NSDictionary<NSString *, NSValue *> *> *chain = gDAISafeReplacementTable[key];
+    for (NSDictionary<NSString *, NSValue *> *entry in chain) {
+        if ((IMP)[entry[@"replacement"] pointerValue] == replacement) {
+            resultOrig = (IMP)[entry[@"previous"] pointerValue];
+            break;
+        }
+    }
+
+    if (!resultOrig) {
         IMP currentImp = method_getImplementation(m);
         if (currentImp && currentImp != replacement) {
-            gDAISafeOrigTable[key] = [NSValue valueWithPointer:currentImp];
+            IMP previousImp = NULL;
             Class target = isClassMethod ? object_getClass(cls) : cls;
             if (!directlyOwned) {
                 const char *types = method_getTypeEncoding(m);
-                if (!class_addMethod(target, sel, replacement, types)) {
-                    method_setImplementation(m, replacement);
+                if (class_addMethod(target, sel, replacement, types)) {
+                    previousImp = currentImp;
+                } else {
+                    previousImp = method_setImplementation(m, replacement);
                 }
             } else {
-                method_setImplementation(m, replacement);
+                previousImp = method_setImplementation(m, replacement);
             }
-            resultOrig = currentImp;
+            if (previousImp && previousImp != replacement) {
+                if (!gDAISafeOrigTable[key]) {
+                    gDAISafeOrigTable[key] = [NSValue valueWithPointer:previousImp];
+                }
+                if (!chain) {
+                    chain = [NSMutableArray array];
+                    gDAISafeReplacementTable[key] = chain;
+                }
+                [chain addObject:@{
+                    @"replacement": [NSValue valueWithPointer:replacement],
+                    @"previous": [NSValue valueWithPointer:previousImp]
+                }];
+                resultOrig = previousImp;
+            }
         }
     }
     os_unfair_lock_unlock(&gDAISafeHookLock);

@@ -897,7 +897,7 @@ static void DAITBCInstallHooks(void) {
 
     if (indexPath.section == 3 && indexPath.row == 1) {
         NSString *rep = [DAITopBarCleaner diagnosticReport];
-        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"顶栏移除 · 40.6.0 诊断" message:rep preferredStyle:UIAlertControllerStyleAlert];
+        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"顶栏移除 · 当前抖音 / 41.6.0 诊断" message:rep preferredStyle:UIAlertControllerStyleAlert];
         [al addAction:[UIAlertAction actionWithTitle:@"复制日志" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
             [UIPasteboard generalPasteboard].string = rep;
         }]];
@@ -975,7 +975,7 @@ static void DAITBCScanWindowForTopBars(UIView *v, NSInteger depth) {
     DAITBCInitStateOnce();
     DAIConfig *cfg = [DAIConfig shared];
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"虎渐渐抖音助手 v%@ · 顶栏移除自检\n", [DAIConfig pluginVersion]];
+    [out appendFormat:@"%@ v%@ · 顶栏移除自检\n", [DAIConfig pluginDisplayName], [DAIConfig pluginVersion]];
     [out appendString:@"====================================\n"];
     [out appendFormat:@"总开关：%@ · 隐藏红点：%@\n",
      cfg.topBarCleanerEnabled ? @"开" : @"关",

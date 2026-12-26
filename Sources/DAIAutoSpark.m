@@ -1985,7 +1985,7 @@ static void DAISparkSendBatchSequentially(NSArray<DAISparkFriend *> *targets, NS
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (section == 0) return @"用户信息";
     if (section == 1) return @"自动续火花";
-    return @"40.6.0 运行时自检";
+    return @"当前抖音 / 41.6.0 运行时自检";
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
@@ -2095,7 +2095,7 @@ static void DAISparkSendBatchSequentially(NSArray<DAISparkFriend *> *targets, NS
     }
 
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    c.textLabel.text = @"🔍 查看 40.6.0 自动续火花与 IM 发送自检";
+    c.textLabel.text = @"🔍 查看当前抖音 / 41.6.0 自动续火花与 IM 发送自检";
     c.textLabel.textColor = [DAITheme emeraldAccent];
     c.imageView.image = [DAITheme amberSymbol:@"checkmark.seal.fill" tint:[DAITheme emeraldAccent]];
     c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -2229,7 +2229,7 @@ static void DAISparkSendBatchSequentially(NSArray<DAISparkFriend *> *targets, NS
     }
     if (indexPath.section == 2) {
         NSString *rep = [DAIAutoSpark diagnosticReport];
-        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"自动续火花 40.6.0 自检" message:rep preferredStyle:UIAlertControllerStyleAlert];
+        UIAlertController *al = [UIAlertController alertControllerWithTitle:@"自动续火花 · 当前抖音 / 41.6.0 自检" message:rep preferredStyle:UIAlertControllerStyleAlert];
         [al addAction:[UIAlertAction actionWithTitle:@"复制日志" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
             [UIPasteboard generalPasteboard].string = rep;
         }]];
@@ -2421,7 +2421,7 @@ static void DAISparkSendBatchSequentially(NSArray<DAISparkFriend *> *targets, NS
     NSDictionary *sent = DAISparkLoadTodaySentMap(myUID);
 
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"虎渐渐抖音助手 v%@ · 自动续火花 40.6.0 自检\n", [DAIConfig pluginVersion]];
+    [out appendFormat:@"%@ v%@ · 自动续火花（当前抖音 / 41.6.0）自检\n", [DAIConfig pluginDisplayName], [DAIConfig pluginVersion]];
     [out appendString:@"====================================\n"];
     [out appendFormat:@"登录 UID：%@ · 开关：%@\n", myUID.length > 0 ? myUID : @"未检测到", cfg.autoSparkEnabled ? @"开" : @"关"];
     [out appendFormat:@"消息内容：%@ · 允许时段：%@ (%@)\n",
@@ -2437,7 +2437,7 @@ static void DAISparkSendBatchSequentially(NSArray<DAISparkFriend *> *targets, NS
         [out appendFormat:@"最近发送记录：\n%@\n", [gSparkSendTraces componentsJoinedByString:@"\n"]];
     }
     os_unfair_lock_unlock(&gSparkLock);
-    [out appendFormat:@"40.6.0 IM 发送类探测：\n%@\n", gSparkIMClassProbeSummary ?: @"无"];
+    [out appendFormat:@"当前抖音 / 41.6.0 IM 发送类探测：\n%@\n", gSparkIMClassProbeSummary ?: @"无"];
     return out;
 }
 

@@ -2686,6 +2686,14 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
     [exitBtn addTarget:self action:@selector(closeHub) forControlEvents:UIControlEventTouchUpInside];
     [card.contentView addSubview:exitBtn];
 
+    UIButton *diagnosticBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    diagnosticBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [diagnosticBtn setTitle:@"复制排查日志" forState:UIControlStateNormal];
+    [diagnosticBtn setTitleColor:[DAITheme amberLightText] forState:UIControlStateNormal];
+    diagnosticBtn.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    [diagnosticBtn addTarget:self action:@selector(copyAuthorGateDiagnosticLog) forControlEvents:UIControlEventTouchUpInside];
+    [card.contentView addSubview:diagnosticBtn];
+
     [NSLayoutConstraint activateConstraints:@[
         [card.centerYAnchor constraintEqualToAnchor:backdrop.centerYAnchor],
         [card.leadingAnchor constraintEqualToAnchor:backdrop.leadingAnchor constant:24.0],
@@ -2712,8 +2720,21 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
         [exitBtn.topAnchor constraintEqualToAnchor:confirmBtn.bottomAnchor constant:8.0],
         [exitBtn.centerXAnchor constraintEqualToAnchor:card.contentView.centerXAnchor],
         [exitBtn.heightAnchor constraintEqualToConstant:32.0],
-        [exitBtn.bottomAnchor constraintEqualToAnchor:card.contentView.bottomAnchor constant:-16.0]
+        [diagnosticBtn.topAnchor constraintEqualToAnchor:exitBtn.bottomAnchor constant:1.0],
+        [diagnosticBtn.centerXAnchor constraintEqualToAnchor:card.contentView.centerXAnchor],
+        [diagnosticBtn.heightAnchor constraintEqualToConstant:28.0],
+        [diagnosticBtn.bottomAnchor constraintEqualToAnchor:card.contentView.bottomAnchor constant:-12.0]
     ]];
+}
+
+- (void)copyAuthorGateDiagnosticLog {
+    NSString *report = [DAIDiagnosticLog copyableReport] ?: @"";
+    [UIPasteboard generalPasteboard].string = report;
+    UIAlertController *notice = [UIAlertController alertControllerWithTitle:@"已复制"
+                                                                    message:@"关注解锁排查日志已复制到剪贴板。"
+                                                             preferredStyle:UIAlertControllerStyleAlert];
+    [notice addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:notice animated:YES completion:nil];
 }
 
 - (void)authorGateGoFollow {

@@ -1,4 +1,5 @@
 #import "DAIVideoExtractor.h"
+#import "DAIConfig.h"
 #import <objc/runtime.h>
 #import <string.h>
 
@@ -424,7 +425,7 @@ static NSString *DAIExtractURLFromURLModel(id urlModel) {
     [log appendFormat:@"截图大小: %.1f KB\n", ctx.screenshotJPEG.length / 1024.0];
 
     // Read-only IESLive / HTSLive bucketed runtime probe (for accurate live-room feature development)
-    [log appendString:@"\n=== 直播间 IESLive 40.6.0 分组探测 ===\n"];
+    [log appendFormat:@"\n=== %@ · 当前抖音 / 41.6.0 直播间 IESLive 分组探测 ===\n", [DAIConfig pluginDisplayName]];
     unsigned int totalCls = 0;
     Class *allCls = objc_copyClassList(&totalCls);
     if (allCls) {
