@@ -2,7 +2,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Muse 国内服务器客户端（统一管理：更新清单 / 作者公告弹窗 / 远程配置 / 云端主题热应用）
+/// 云端服务器客户端（统一管理：更新清单 / 作者公告弹窗 / 远程配置 / 在线皮肤商店）
 @interface DAIServerClient : NSObject
 
 + (NSString *)serverBaseURLString;

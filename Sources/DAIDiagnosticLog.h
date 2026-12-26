@@ -7,6 +7,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (void)recordEvent:(NSString *)event;
 + (NSString *)copyableReport;
++ (void)runFullDouyinHookInterfaceScanWithCompletion:(void (^)(NSString *report, NSString * _Nullable savedFilePath))completion;
 + (void)clear;
 
 @end

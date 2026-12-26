@@ -2007,6 +2007,7 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
 
 @implementation DAICopyableRunLogViewController {
     UITextView *_logTextView;
+    UIButton *_scanButton;
 }
 
 - (void)viewDidLoad {
@@ -2015,19 +2016,33 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
     [DAITheme applyAmberStyleToViewController:self];
     [DAIDiagnosticLog recordEvent:@"打开可复制运行日志"];
 
-    UIBarButtonItem *copyItem = [[UIBarButtonItem alloc] initWithTitle:@"复制日志"
-                                                                 style:UIBarButtonItemStyleDone
-                                                                target:self
-                                                                action:@selector(copyLog)];
-    UIBarButtonItem *shareItem = [[UIBarButtonItem alloc] initWithTitle:@"分享"
-                                                                  style:UIBarButtonItemStylePlain
-                                                                 target:self
-                                                                 action:@selector(shareLog)];
     UIBarButtonItem *clearItem = [[UIBarButtonItem alloc] initWithTitle:@"清空"
                                                                   style:UIBarButtonItemStylePlain
                                                                  target:self
                                                                  action:@selector(confirmClearLog)];
-    self.navigationItem.rightBarButtonItems = @[copyItem, shareItem, clearItem];
+    self.navigationItem.rightBarButtonItem = clearItem;
+
+    UIStackView *actions = [[UIStackView alloc] init];
+    actions.translatesAutoresizingMaskIntoConstraints = NO;
+    actions.axis = UILayoutConstraintAxisHorizontal;
+    actions.distribution = UIStackViewDistributionFillEqually;
+    actions.spacing = 8.0;
+    UIButton *(^button)(NSString *, SEL) = ^UIButton *(NSString *title, SEL action) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+        [b setTitle:title forState:UIControlStateNormal];
+        b.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+        b.backgroundColor = [DAITheme cardBg];
+        b.layer.cornerRadius = 10.0;
+        [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+        return b;
+    };
+    _scanButton = button(@"全量扫描抖音接口", @selector(scanInterfaces));
+    UIButton *copyButton = button(@"复制日志", @selector(copyLog));
+    UIButton *exportButton = button(@"导出 .txt 文件", @selector(shareLog));
+    [actions addArrangedSubview:_scanButton];
+    [actions addArrangedSubview:copyButton];
+    [actions addArrangedSubview:exportButton];
+    [self.view addSubview:actions];
 
     _logTextView = [[UITextView alloc] initWithFrame:CGRectZero];
     _logTextView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2044,9 +2059,26 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
     [NSLayoutConstraint activateConstraints:@[
         [_logTextView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:12],
         [_logTextView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-12],
-        [_logTextView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:12],
+        [actions.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:12],
+        [actions.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-12],
+        [actions.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8],
+        [actions.heightAnchor constraintEqualToConstant:40],
+        [_logTextView.topAnchor constraintEqualToAnchor:actions.bottomAnchor constant:10],
         [_logTextView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-12]
     ]];
+}
+
+- (void)scanInterfaces {
+    _scanButton.enabled = NO;
+    [_scanButton setTitle:@"扫描中…" forState:UIControlStateNormal];
+    [DAIDiagnosticLog runFullDouyinHookInterfaceScanWithCompletion:^(NSString *report, NSString *savedFilePath) {
+        self->_logTextView.text = report;
+        self->_scanButton.enabled = YES;
+        [self->_scanButton setTitle:@"全量扫描抖音接口" forState:UIControlStateNormal];
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"扫描完成" message:savedFilePath ? [NSString stringWithFormat:@"报告已自动保存：%@", savedFilePath.lastPathComponent] : @"扫描完成，但报告文件保存失败。" preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+    }];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -2089,7 +2121,8 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
         return;
     }
     UIActivityViewController *activity = [[UIActivityViewController alloc] initWithActivityItems:@[[NSURL fileURLWithPath:path]] applicationActivities:nil];
-    activity.popoverPresentationController.barButtonItem = self.navigationItem.rightBarButtonItems.count > 1 ? self.navigationItem.rightBarButtonItems[1] : nil;
+    activity.popoverPresentationController.sourceView = self.view;
+    activity.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
     [self presentViewController:activity animated:YES completion:nil];
 }
 
@@ -2792,8 +2825,8 @@ static NSString *DAIKeyGuideTextForProvider(DAIProvider provider) {
                                        [host presentViewController:sheet animated:YES completion:nil];
                                    }]];
 
-    [items addObject:[self makeItemTab:3 id:@"run_log" title:@"运行日志与 41.6.0 命中探测（可复制）"
-                              keywords:@"日志 诊断 报错 Hook 命中 41.6.0 复制 排查"
+    [items addObject:[self makeItemTab:4 id:@"run_log" title:@"全能日志 · 命中记录与抖音接口全量扫描"
+                              keywords:@"全能日志 命中记录 抖音接口 全量扫描 日志 诊断 Hook"
                                   icon:@"doc.on.clipboard.fill" tint:[DAITheme emeraldAccent]
                               subtitle:^NSString *{ return @"含隐私/更新/原生保存/直播/底栏真机命中结果与专项类探测"; }
                                    tap:^(UIViewController *host) {

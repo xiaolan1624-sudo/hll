@@ -191,6 +191,73 @@ static NSString *DAIDiagProbe4160RuntimeClasses(void) {
 
 @implementation DAIDiagnosticLog
 
++ (void)runFullDouyinHookInterfaceScanWithCompletion:(void (^)(NSString *, NSString * _Nullable))completion {
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSArray<NSArray<NSString *> *> *domains = @[
+            @[@"Download", @"MediaDownload", @"VideoModel", @"AwemeModel", @"LivePhoto", @"ImageAlbum"],
+            @[@"LongPressPanel", @"ShareChannel", @"DownloadShare"],
+            @[@"NormalModeTabBar", @"TabBar", @"TopBar", @"FeedChannel"],
+            @[@"AWEUserModel", @"UserHome", @"ProfileHeader"],
+            @[@"TIMXO", @"AWEIMMessage", @"IESIMMessage", @"ReadReceipt", @"Typing"],
+            @[@"CommentImage", @"CommentSticker", @"CommentPanel"],
+            @[@"IESLive", @"HTSLive", @"Cart", @"Shop", @"Lucky", @"RedEnvelope", @"Rank", @"Resolution", @"Quality", @"Gift", @"Wallet"],
+            @[@"AutoPlay", @"SpeedController", @"HotListData", @"PureMode", @"ProgressSlider"],
+            @[@"BDAReward", @"BDARAd", @"MiniApp"],
+            @[@"VersionUpdate", @"ForceUpgrade", @"AppUpgrade"]
+        ];
+        NSArray<NSString *> *titles = @[@"Video/Album/LivePhoto/Download", @"Long Press/Share", @"Navigation Bars", @"Profile/User", @"IM Privacy", @"Comments/Images/Stickers", @"Live Room", @"Playback/Feed", @"Mini App/Ads", @"Version Update"];
+        int capacity = objc_getClassList(NULL, 0);
+        Class *classes = capacity > 0 ? (__unsafe_unretained Class *)calloc((size_t)capacity, sizeof(Class)) : NULL;
+        int total = classes ? objc_getClassList(classes, capacity) : 0;
+        NSMutableString *scan = [NSMutableString stringWithString:@"Douyin Objective-C runtime interface scan (class names and method signatures only)\n"];
+        for (NSUInteger d = 0; d < domains.count; d++) {
+            NSMutableArray<NSString *> *matches = [NSMutableArray array];
+            for (int i = 0; i < total; i++) {
+                const char *rawName = class_getName(classes[i]);
+                if (!rawName) continue;
+                NSString *className = [NSString stringWithUTF8String:rawName];
+                BOOL hit = NO;
+                for (NSString *needle in domains[d]) if ([className rangeOfString:needle options:NSCaseInsensitiveSearch].location != NSNotFound) { hit = YES; break; }
+                if (!hit) continue;
+                [matches addObject:className];
+            }
+            [matches sortUsingSelector:@selector(compare:)];
+            [scan appendFormat:@"\n[%@] matched classes: %lu\n", titles[d], (unsigned long)matches.count];
+            NSUInteger shown = MIN(matches.count, 20);
+            for (NSUInteger i = 0; i < shown; i++) {
+                NSString *name = matches[i];
+                [scan appendFormat:@"  %@\n", name];
+                // Keep full method encodings for core target classes, cap other classes to avoid unbounded reports.
+                Class cls = objc_getClass(name.UTF8String);
+                unsigned int count = 0;
+                Method *methods = class_copyMethodList(cls, &count);
+                NSUInteger emitted = 0;
+                for (unsigned int m = 0; methods && m < count; m++) {
+                    if (emitted >= 18 && ![name containsString:@"AWEUserModel"]) break;
+                    const char *sel = sel_getName(method_getName(methods[m]));
+                    const char *encoding = method_getTypeEncoding(methods[m]);
+                    if (sel && encoding) { [scan appendFormat:@"    %s [%s]\n", sel, encoding]; emitted++; }
+                }
+                free(methods);
+            }
+            if (matches.count > shown) [scan appendFormat:@"  … %lu additional class names omitted\n", (unsigned long)(matches.count - shown)];
+        }
+        free(classes);
+        [scan appendString:@"\n=== Plugin module hit logs and recent events ===\n"];
+        [scan appendString:[self copyableReport] ?: @""];
+        NSString *directory = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/QuanDouNeng/Logs"];
+        [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil];
+        NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
+        formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        formatter.dateFormat = @"yyyyMMdd_HHmmss";
+        NSString *path = [directory stringByAppendingPathComponent:[NSString stringWithFormat:@"qdn_full_hook_scan_%@.txt", [formatter stringFromDate:[NSDate date]]]];
+        NSError *writeError = nil;
+        BOOL saved = [scan writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:&writeError];
+        NSString *resultPath = saved ? path : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(scan, resultPath); });
+    });
+}
+
 + (void)recordEvent:(NSString *)event {
     if (![event isKindOfClass:[NSString class]] || event.length == 0) return;
 

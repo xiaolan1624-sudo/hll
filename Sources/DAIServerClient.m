@@ -6,7 +6,7 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <objc/runtime.h>
 
-// 唯一服务器地址常量：后续 Muse 切换 HTTPS 域名时只改这一行即可
+// 唯一服务器地址常量：服务端升级 HTTPS 域名时只改这一行即可
 static NSString * const kDYSServerBaseURL = @"http://103.236.77.192:26038";
 static const NSInteger kDAILocalBuildNumber = 4; // v1.0.4 -> build 4
 
@@ -258,7 +258,7 @@ static void DAIServerDownloadAndVerifyPackage(NSString *downloadURL,
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return section == 0 ? @"内置主题（断网可用）" : @"Muse 服务器云端主题";
+    return section == 0 ? @"内置主题（断网可用）" : @"云端服务器主题";
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
@@ -561,7 +561,7 @@ static void DAIServerDownloadAndVerifyPackage(NSString *downloadURL,
         }
         if (announcement.length == 0) return;
 
-        // 兼容 Muse 现有 config.json：优先使用 announcement_id，没有则自动按公告正文 SHA-256 去重
+        // 兼容现有 config.json：优先使用 announcement_id，没有则自动按公告正文 SHA-256 去重
         NSString *annId = [json[@"announcement_id"] isKindOfClass:[NSString class]] && [json[@"announcement_id"] length] > 0
             ? json[@"announcement_id"]
             : DAISHA256HexForString(announcement);
@@ -583,7 +583,7 @@ static void DAIServerDownloadAndVerifyPackage(NSString *downloadURL,
 }
 
 + (NSString *)activeThemeSummaryText {
-    return @"Muse 云端 ZIP 下载 · 本机 Themes 文件夹";
+    return @"服务器云端 ZIP 下载 · 本机 Themes 文件夹";
 }
 
 + (BOOL)featureFlagForKey:(NSString *)key defaultValue:(BOOL)defaultValue {
