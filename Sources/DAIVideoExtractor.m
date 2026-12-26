@@ -141,8 +141,8 @@ static id DAIExtractAwemeModelFromObject(id obj, int depth) {
     if (DAILooksLikeAwemeModel(obj)) return obj;
 
     NSArray<NSString *> *modelKeys = @[
-        @"currentAwemeModel", @"awemeModel", @"currentPlayModel",
-        @"currPlaybackModel", @"currentModel", @"model", @"aweme", @"itemModel"
+        @"currentAwemeModel", @"awemeModel", @"currentPlayModel", @"currentAweme",
+        @"currPlaybackModel", @"currentModel", @"model", @"aweme", @"itemModel", @"feedItem"
     ];
     for (NSString *k in modelKeys) {
         id candidate = DAISafeValueForKey(obj, k);
@@ -154,7 +154,9 @@ static id DAIExtractAwemeModelFromObject(id obj, int depth) {
     NSArray<NSString *> *subControllerKeys = @[
         @"currentCell", @"currentFeedCell", @"currentPlayVideoViewController",
         @"playVideoViewController", @"interactionController", @"currentViewController",
-        @"selectedViewController", @"topViewController"
+        @"selectedViewController", @"topViewController", @"viewModel", @"panelViewModel",
+        @"longPressPanelViewModel", @"panelContext", @"shareContext", @"awemeContext",
+        @"feedViewModel", @"itemContext", @"context"
     ];
     for (NSString *k in subControllerKeys) {
         id sub = DAISafeValueForKey(obj, k);
@@ -218,6 +220,14 @@ static NSString *DAIExtractURLFromURLModel(id urlModel) {
     NSMutableArray<UIViewController *> *visibleVCs = [NSMutableArray array];
     DAICollectVisibleControllers(window.rootViewController, window, visibleVCs);
     for (UIViewController *vc in visibleVCs) {
+        NSString *className = NSStringFromClass([vc class]);
+        BOOL isLongPressPanel = [className isEqualToString:@"AWELongPressPanelViewController"] ||
+                                [className isEqualToString:@"AWELongPressPanelTableViewController"];
+        // Prefer the model owned by the currently presented long-press panel before feed fallback.
+        if (isLongPressPanel) {
+            id panelModel = DAIExtractAwemeModelFromObject(vc, 0);
+            if (panelModel) return panelModel;
+        }
         id m = DAIExtractAwemeModelFromObject(vc, 0);
         if (m) return m;
     }

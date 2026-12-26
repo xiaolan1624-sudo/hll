@@ -27,15 +27,6 @@ static NSString *gPendingAutoCloneSecUID = nil;
 static CFAbsoluteTime gPendingAutoCloneExpireAt = 0;
 static id DAIJKVC(id obj, NSString *key);
 
-static id DAIJ_MissingObjectGetterStub(id self, SEL _cmd) { return nil; }
-
-static void DAIJEnsureObjectGetter(Class cls, NSString *selectorName) {
-    if (!cls || selectorName.length == 0) return;
-    SEL selector = NSSelectorFromString(selectorName);
-    if (class_getInstanceMethod(cls, selector)) return;
-    class_addMethod(cls, selector, (IMP)DAIJ_MissingObjectGetterStub, "@@:");
-}
-
 static id DAIJReadFirstAlias(id object, NSArray<NSString *> *keys) {
     for (NSString *key in keys) {
         id value = DAIJKVC(object, key);
@@ -308,6 +299,105 @@ static id DAIJ_Hook_CoverURL(id self, SEL _cmd) {
     return origVal;
 }
 
+static NSNumber *DAIJScalarOverride(id self, NSString *key) {
+    if (!DAIJHasAnyOverrideEnabled() || !DAIJIsSelfUser(self)) return nil;
+    NSString *custom = nil;
+    if ([key isEqualToString:@"followerCount"]) custom = [DAIConfig shared].customProfileFollowersText;
+    else if ([key isEqualToString:@"followingCount"]) custom = [DAIConfig shared].customProfileFollowingText;
+    else if ([key isEqualToString:@"totalFavorited"]) custom = [DAIConfig shared].customProfileLikesText;
+    return DAIJNumberOverride(key, custom);
+}
+
+static BOOL DAIJInstallScalarGetter(Class cls, SEL selector, NSString *overrideKey) {
+    Method method = class_getInstanceMethod(cls, selector);
+    if (!method || method_getNumberOfArguments(method) != 2) return NO;
+    char type[32] = {0};
+    method_getReturnType(method, type, sizeof(type));
+    char code = type[0];
+    __block IMP original = NULL;
+    IMP replacement = NULL;
+    if (code == 'q' || code == 'l') {
+        replacement = imp_implementationWithBlock(^long long(id self) {
+            long long base = original ? ((long long (*)(id, SEL))original)(self, selector) : 0;
+            NSNumber *override = DAIJScalarOverride(self, overrideKey);
+            return override ? override.longLongValue : base;
+        });
+    } else if (code == 'Q' || code == 'L') {
+        replacement = imp_implementationWithBlock(^unsigned long long(id self) {
+            unsigned long long base = original ? ((unsigned long long (*)(id, SEL))original)(self, selector) : 0;
+            NSNumber *override = DAIJScalarOverride(self, overrideKey);
+            return override ? override.unsignedLongLongValue : base;
+        });
+    } else if (code == 'i' || code == 's') {
+        replacement = imp_implementationWithBlock(^int(id self) {
+            int base = original ? ((int (*)(id, SEL))original)(self, selector) : 0;
+            NSNumber *override = DAIJScalarOverride(self, overrideKey);
+            return override ? override.intValue : base;
+        });
+    } else if (code == 'I' || code == 'S') {
+        replacement = imp_implementationWithBlock(^unsigned int(id self) {
+            unsigned int base = original ? ((unsigned int (*)(id, SEL))original)(self, selector) : 0;
+            NSNumber *override = DAIJScalarOverride(self, overrideKey);
+            return override ? override.unsignedIntValue : base;
+        });
+    } else {
+        return NO;
+    }
+    IMP prior = DAISafeSwizzleAllowInherited(cls, selector, NO, 'q', "", replacement);
+    if (prior) original = prior;
+    else imp_removeBlock(replacement);
+    return prior != NULL;
+}
+
+static NSString *DAIJKindForGetterName(NSString *name) {
+    NSString *lower = name.lowercaseString;
+    if ([lower isEqualToString:@"uniqueid"] || [lower isEqualToString:@"shortid"] || [lower isEqualToString:@"secuserid"]) return @"uid";
+    if ([lower isEqualToString:@"iplocation"] || [lower isEqualToString:@"ip_location"]) return @"ip";
+    if ([lower isEqualToString:@"followercount"] || [lower isEqualToString:@"followerscount"] || [lower isEqualToString:@"fanscount"]) return @"followers";
+    if ([lower isEqualToString:@"followingcount"] || [lower isEqualToString:@"followcount"]) return @"following";
+    if ([lower isEqualToString:@"totalfavorited"] || [lower isEqualToString:@"totalfavoritedcount"] || [lower isEqualToString:@"favoritedcount"] || [lower isEqualToString:@"total_favorited"]) return @"likes";
+    if ([lower isEqualToString:@"awmecount"] || [lower isEqualToString:@"workcount"] || [lower isEqualToString:@"workscount"]) return @"works";
+    if ([lower isEqualToString:@"coverurl"] || [lower isEqualToString:@"coverurllist"] || [lower isEqualToString:@"whitecoverurl"] || [lower isEqualToString:@"coverandheadimageinfo"]) return @"cover";
+    return nil;
+}
+
+static NSInteger DAIJInstallUserGetterAliases(Class userClass) {
+    NSInteger hooked = 0;
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    for (Class scanClass = userClass; scanClass && scanClass != [NSObject class]; scanClass = class_getSuperclass(scanClass)) {
+        unsigned int methodCount = 0;
+        Method *methods = class_copyMethodList(scanClass, &methodCount);
+        for (unsigned int i = 0; i < methodCount; i++) {
+            Method method = methods[i];
+            SEL selector = method_getName(method);
+            NSString *name = NSStringFromSelector(selector);
+            NSString *kind = DAIJKindForGetterName(name);
+            if (!kind || [seen containsObject:name] || method_getNumberOfArguments(method) != 2) continue;
+            [seen addObject:name];
+
+            char ret[32] = {0};
+            method_getReturnType(method, ret, sizeof(ret));
+            BOOL ok = NO;
+            if (ret[0] == '@' || ret[0] == '#') {
+                IMP hook = (IMP)DAIJ_Hook_UniqueID;
+                if ([kind isEqualToString:@"ip"]) hook = (IMP)DAIJ_Hook_IPLocation;
+                else if ([kind isEqualToString:@"followers"]) hook = (IMP)DAIJ_Hook_FollowerCount;
+                else if ([kind isEqualToString:@"following"]) hook = (IMP)DAIJ_Hook_FollowingCount;
+                else if ([kind isEqualToString:@"likes"]) hook = (IMP)DAIJ_Hook_TotalFavorited;
+                else if ([kind isEqualToString:@"works"]) hook = (IMP)DAIJ_Hook_AwemeCount;
+                else if ([kind isEqualToString:@"cover"]) hook = (IMP)DAIJ_Hook_CoverURL;
+                ok = DAISafeSwizzleAllowInherited(userClass, selector, NO, '@', "", hook) != NULL;
+            } else if ([kind isEqualToString:@"followers"] || [kind isEqualToString:@"following"] || [kind isEqualToString:@"likes"] || [kind isEqualToString:@"works"]) {
+                NSString *key = [kind isEqualToString:@"followers"] ? @"followerCount" : ([kind isEqualToString:@"following"] ? @"followingCount" : ([kind isEqualToString:@"likes"] ? @"totalFavorited" : @"awemeCount"));
+                ok = DAIJInstallScalarGetter(userClass, selector, key);
+            }
+            if (ok) hooked++;
+        }
+        if (methods) free(methods);
+    }
+    return hooked;
+}
+
 #pragma mark - Douyin 41.6.0 Profile VC Capture, Refresh & Top-Right One-Tap Clone Button
 
 static NSString *DAIJFirstURLStringFromModel(id urlModel) {
@@ -530,9 +620,7 @@ static id DAIJExtractUserFromProfileVC(UIViewController *vc) {
 static void DAIJUpdateCloneButtonOnProfileVC(UIViewController *vc, id foundUser) {
     if (!vc || !vc.isViewLoaded || !vc.view) return;
     UIView *existing = [vc.view viewWithTag:kDAIJokerCloneBtnTag];
-    BOOL wantShow = [DAIConfig shared].jokerShowCloneButton && [DAIAuthorGate isUnlocked] && foundUser && !DAIJIsSelfUser(foundUser);
-    NSString *clsName = NSStringFromClass([vc class]);
-    if ([clsName containsString:@"MyProfile"]) wantShow = NO;
+    BOOL wantShow = [DAIConfig shared].jokerShowCloneButton && [DAIAuthorGate isUnlocked] && foundUser;
 
     if (!wantShow) {
         if (existing) existing.hidden = YES;
@@ -792,27 +880,25 @@ static void DAIJ_Hook_MyProfileViewWillAppear(id self, SEL _cmd, BOOL animated) 
         [DAIConfig shared].jokerEnabled = NO;
     }
     DAIJRefreshCache();
+    [[NSNotificationCenter defaultCenter] addObserverForName:@"QDNResetAllUIAndSkinsNotification" object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(__unused NSNotification *note) {
+        gCachedJokerData = @{};
+        gCachedJokerAvatarPath = @"";
+        gCachedJokerCoverPath = @"";
+        for (UIView *button in [gDAICloneButtons allObjects]) button.hidden = YES;
+        [DAIDiagnosticLog recordEvent:@"收到全局 UI 重置通知：已隐藏伪装主页克隆按钮并清空运行时图片注入缓存"];
+    }];
 
     NSInteger modelHooked = 0;
     Class userCls = NSClassFromString(@"AWEUserModel");
     if (userCls) {
-        for (NSString *compatName in @[@"uniqueID", @"ipLocation", @"totalFavorited", @"coverURL", @"whiteCoverURL"]) {
-            DAIJEnsureObjectGetter(userCls, compatName);
-        }
-        if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"nickname"), NO, '@', "", (IMP)DAIJ_Hook_Nickname)) modelHooked++;
-        if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"uniqueID"), NO, '@', "", (IMP)DAIJ_Hook_UniqueID)) modelHooked++;
-        if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"shortID"), NO, '@', "", (IMP)DAIJ_Hook_UniqueID)) modelHooked++;
-        if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"signature"), NO, '@', "", (IMP)DAIJ_Hook_Signature)) modelHooked++;
-        if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"ipLocation"), NO, '@', "", (IMP)DAIJ_Hook_IPLocation)) modelHooked++;
-        if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"followerCount"), NO, '@', "", (IMP)DAIJ_Hook_FollowerCount)) modelHooked++;
-        if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"followingCount"), NO, '@', "", (IMP)DAIJ_Hook_FollowingCount)) modelHooked++;
-        if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"totalFavorited"), NO, '@', "", (IMP)DAIJ_Hook_TotalFavorited)) modelHooked++;
-        if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"awemeCount"), NO, '@', "", (IMP)DAIJ_Hook_AwemeCount)) modelHooked++;
+        SEL nickname = NSSelectorFromString(@"nickname");
+        if (class_getInstanceMethod(userCls, nickname) && DAISafeSwizzleAllowInherited(userCls, nickname, NO, '@', "", (IMP)DAIJ_Hook_Nickname)) modelHooked++;
+        SEL signature = NSSelectorFromString(@"signature");
+        if (class_getInstanceMethod(userCls, signature) && DAISafeSwizzleAllowInherited(userCls, signature, NO, '@', "", (IMP)DAIJ_Hook_Signature)) modelHooked++;
+        modelHooked += DAIJInstallUserGetterAliases(userCls);
         if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"avatarThumb"), NO, '@', "", (IMP)DAIJ_Hook_Avatar)) modelHooked++;
         if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"avatarMedium"), NO, '@', "", (IMP)DAIJ_Hook_Avatar)) modelHooked++;
         if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"avatarLarger"), NO, '@', "", (IMP)DAIJ_Hook_Avatar)) modelHooked++;
-        if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"coverURL"), NO, '@', "", (IMP)DAIJ_Hook_CoverURL)) modelHooked++;
-        if (DAISafeSwizzleAllowInherited(userCls, NSSelectorFromString(@"whiteCoverURL"), NO, '@', "", (IMP)DAIJ_Hook_CoverURL)) modelHooked++;
     }
 
     NSInteger vcHooked = 0;
@@ -838,8 +924,10 @@ static void DAIJ_Hook_MyProfileViewWillAppear(id self, SEL _cmd, BOOL animated) 
     BOOL show = [DAIConfig shared].jokerShowCloneButton;
     dispatch_async(dispatch_get_main_queue(), ^{
         for (UIView *btn in [gDAICloneButtons allObjects]) {
-            if (!show) btn.hidden = YES;
+            btn.hidden = !show;
+            if (show && btn.superview) [btn.superview bringSubviewToFront:btn];
         }
+        if (show) DAIJCaptureSelfFromProfileVC([DAIVideoExtractor topMostViewController]);
     });
 }
 
